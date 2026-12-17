@@ -70,6 +70,7 @@ test('neue Saga: erste Aufgabe erfüllen, Spielstand übersteht Neuladen', async
   await seite.click('#bNew');
   await seite.fill('#nameIn', 'Testheldin');
   await seite.click('#bStart');
+  await vorspannWeg(seite);
   // Dialoge und Kapitelkarte durchklicken, zu Torvald gehen und reden
   const weiter = async () => {
     for (let i = 0; i < 60; i++) {
@@ -123,6 +124,7 @@ test('Handy: Knöpfe erscheinen, Stick läuft, Schlag schlägt, Reden-Knopf rede
   await seite.tap('#bNew');
   await seite.fill('#nameIn', 'Handyheldin');
   await seite.tap('#bStart');
+  await vorspannWeg(seite, true);
   const zeiger = (ziel, typ, x, y, id = 7) => seite.evaluate(([ziel, typ, x, y, id]) => {
     document.querySelector(ziel).dispatchEvent(new PointerEvent(typ, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
   }, [ziel, typ, x, y, id]);
@@ -169,6 +171,7 @@ test('Wucht im Kampf: Schwungspur, Trefferstopp, Rutschen beim Fallen, Zeitlupe 
   await seite.click('#bNew');
   await seite.fill('#nameIn', 'Kriegerin');
   await seite.click('#bStart');
+  await vorspannWeg(seite);
   for (let i = 0; i < 60; i++) {
     const offen = await seite.evaluate(() => document.getElementById('dlg').style.display === 'block' || window.__saga.G.cardOn || window.__saga.G.fading);
     if (!offen) break;
@@ -209,6 +212,16 @@ test('Wucht im Kampf: Schwungspur, Trefferstopp, Rutschen beim Fallen, Zeitlupe 
 });
 
 // Dialoge, Kapitelkarte und Überblendung durchklicken
+// Neue Saga beginnt mit dem Drachen-Vorspann; die meisten Tests überspringen ihn
+async function vorspannWeg(seite, tippen = false) {
+  await seite.waitForFunction(() => window.__saga.state === 'intro', null, { timeout: 10000 });
+  if (tippen) await seite.tap('#introSkip'); else await seite.click('#introSkip');
+  await seite.evaluate(() => {
+    const s = window.__saga, war = s.manual;
+    for (let n = 0; n < 120 && s.state === 'intro'; n++) s.run(1, 1 / 30);
+    if (!war) s.auto();
+  });
+}
 async function weiterKlicken(seite) {
   for (let i = 0; i < 60; i++) {
     const offen = await seite.evaluate(() => document.getElementById('dlg').style.display === 'block' || window.__saga.G.cardOn || window.__saga.G.fading);
@@ -225,6 +238,7 @@ test('Hühnerjagd: jedes Huhn ist zu fangen, der Zähler springt sofort, Amy hä
   await seite.click('#bNew');
   await seite.fill('#nameIn', 'Hühnerheldin');
   await seite.click('#bStart');
+  await vorspannWeg(seite);
   await weiterKlicken(seite);
   await seite.evaluate(async () => {
     const s = window.__saga, G = s.G;
@@ -264,6 +278,76 @@ test('Hühnerjagd: jedes Huhn ist zu fangen, der Zähler springt sofort, Amy hä
     assert.ok(h.hoch > 0.5, `Amy hält Huhn ${i + 1} hoch (${h.hoch.toFixed(2)} m)`);
     assert.ok(h.dabei && h.stall < 6, `Huhn ${i + 1} sitzt danach im Stall (${h.stall.toFixed(1)} m)`);
   });
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Vorspann: erwachsene Amy gegen den Drachen, Standbild mit Untertitel, dann beginnt die Saga als Kind', async () => {
+  // Tobi, 17.12.2026: „Lass das game mal starten mit soner übelst geilen 3d Szene wo Amy erwachsen ist und gegen nen Drachen kämpft …
+  // Und als Untertitel "Well, You probaly be wondering how i Ended up in this Situation. Well, let me explain" und dann geht halt das Spiel so los und sie ist n kind“
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext, '?debug&noinst');
+  await seite.click('#bNew');
+  await seite.fill('#nameIn', 'Drachenheldin');
+  await seite.click('#bStart');
+  await seite.waitForFunction(() => window.__saga.state === 'intro', null, { timeout: 10000 });
+  // Film bis zum Standbild abspielen: Drache fliegt, landet, speit Feuer, Amy springt
+  const film = await seite.evaluate(() => {
+    const s = window.__saga, I = s.intro, G = s.G, beob = { hoch: 0, feuer: 0, block: 0, sprung: 0 };
+    for (let n = 0; n < 1200 && I.phase === 'film'; n++) {
+      s.run(1, 1 / 30);
+      if (I.st < 4) beob.hoch = Math.max(beob.hoch, I.dragon.root.position.y - I.A.y);
+      if (I.st > 7.6 && I.st < 9.2) beob.feuer = Math.max(beob.feuer, I.fl.size.filter((v, i) => v > 0 && I.fl.kind[i] === 0).length);
+      if (I.st > 8 && I.st < 9) beob.block = Math.max(beob.block, G.player.model.P.alx < -1 ? 1 : 0);
+      if (I.leap) beob.sprung = Math.max(beob.sprung, G.player.pos.y - I.A.y);
+    }
+    return { ...beob, phase: I.phase, h: G.player.h, st: I.st };
+  });
+  assert.equal(film.phase, 'freeze', 'Film endet im Standbild');
+  assert.ok(film.h > 1.9, 'Amy ist erwachsen (' + film.h + ')');
+  assert.ok(film.hoch > 8, 'der Drache fliegt erst über der Arena');
+  assert.ok(film.feuer > 80, 'Feueratem: viele Flammen gleichzeitig (' + film.feuer + ')');
+  assert.equal(film.block, 1, 'Amy hält den Schild ins Feuer');
+  assert.ok(film.sprung > 1.5, 'Amy springt dem Drachen entgegen (' + film.sprung + ')');
+  // Standbild: Sepia, Untertitel tippt sich nach und nach
+  await seite.evaluate(() => window.__saga.run(150, 1 / 30));
+  const bild = await seite.evaluate(() => ({ sub: document.getElementById('introSub').textContent, sepia: document.getElementById('c').classList.contains('standbild'), st: window.__saga.intro.st }));
+  assert.ok(bild.sepia, 'Standbild ist eingefärbt');
+  assert.match(bild.sub, /wondering how I ended up in this situation\./);
+  assert.match(bild.sub, /let me explain/);
+  assert.ok(Math.abs(bild.st - film.st) < 1e-6, 'im Standbild bewegt sich nichts');
+  // dann: „Viele Jahre früher …“ und das Spiel beginnt mit Amy als Kind
+  const ende = await seite.evaluate(() => {
+    const s = window.__saga; let spaeter = false;
+    for (let n = 0; n < 600 && s.state === 'intro'; n++) { s.run(1, 1 / 30); spaeter ||= document.getElementById('intro').classList.contains('later'); }
+    return { state: s.state, spaeter, kapitel: s.G.chapter, h: s.G.player.h, sepia: document.getElementById('c').classList.contains('standbild') };
+  });
+  assert.ok(ende.spaeter, '„Viele Jahre früher …“ wurde gezeigt');
+  assert.equal(ende.state, 'play'); assert.equal(ende.kapitel, 1);
+  assert.ok(ende.h < 1.3, 'die Saga beginnt als Kind'); assert.ok(!ende.sepia, 'Farben wieder normal');
+  const save = await seite.evaluate(() => JSON.parse(localStorage.getItem('saga-schildmaid-v1')));
+  assert.equal(save.name, 'Drachenheldin'); assert.equal(save.ch, 1);
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Vorspann: überspringen per Knopf und Taste, vom Titel aus noch einmal ansehen', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  const { seite, fehler } = await neueSeite(kontext, '?debug&noinst');
+  // vom Titel: ansehen und überspringen, danach wieder Titel ohne Spielstand
+  await seite.tap('#bIntro');
+  await seite.waitForFunction(() => window.__saga.state === 'intro');
+  await seite.evaluate(() => window.__saga.run(60, 1 / 30));
+  await seite.tap('#introSkip');
+  await seite.evaluate(() => { const s = window.__saga; for (let n = 0; n < 60 && s.state === 'intro'; n++) s.run(1, 1 / 30); });
+  const t = await seite.evaluate(() => ({ state: window.__saga.state, titel: document.getElementById('title').classList.contains('on'), save: localStorage.getItem('saga-schildmaid-v1'), h: window.__saga.G.player.h }));
+  assert.equal(t.state, 'title'); assert.ok(t.titel); assert.equal(t.save, null, 'Ansehen legt keinen Spielstand an'); assert.ok(t.h < 1.3);
+  // neue Saga: Escape überspringt
+  await seite.tap('#bNew'); await seite.tap('#bStart');
+  await seite.waitForFunction(() => window.__saga.state === 'intro');
+  await seite.keyboard.press('Escape');
+  await seite.evaluate(() => { const s = window.__saga; for (let n = 0; n < 60 && s.state === 'intro'; n++) s.run(1, 1 / 30); });
+  assert.equal(await seite.evaluate(() => window.__saga.state), 'play');
   assert.deepEqual(fehler, []);
   await kontext.close();
 });
@@ -310,6 +394,7 @@ test('Figurenbauer: Figur steht sichtbar neben dem Feld, jede Wahl ändert sie s
       // Start: Kind mit gewähltem Aussehen, im Spielstand gemerkt
       await seite.fill('#nameIn', 'Amy');
       await seite.click('#bStart');
+      await vorspannWeg(seite);
       await seite.evaluate(() => window.__saga.run(5));
       const st = await seite.evaluate(() => ({ save: JSON.parse(localStorage.getItem('saga-schildmaid-v1')), h: window.__saga.G.player.h, view: !!(window.__saga.G.camera.view && window.__saga.G.camera.view.enabled) }));
       assert.equal(st.save.look.style, 'bun'); assert.equal(st.save.look.eyes, '#5b7a4e');
@@ -402,6 +487,7 @@ test('Auf allen Geräten: Laptop spielt, Handy holt per Link die Saga, der Weite
   await A.seite.click('#bNew');
   await A.seite.fill('#nameIn', 'Wolkenheldin');
   await A.seite.click('#bStart');
+  await vorspannWeg(A.seite);
   await weiterKlicken(A.seite);
   await A.seite.evaluate(() => { const s = window.__saga, n = s.G.npcs.torvald; s.G.player.place(n.pos.x + Math.sin(n.yaw) * 1.6, n.pos.z + Math.cos(n.yaw) * 1.6, 0); s.run(5); s.run(1, 1 / 30, ['KeyE']); });
   await weiterKlicken(A.seite);

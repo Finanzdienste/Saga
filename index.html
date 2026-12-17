@@ -79,7 +79,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button class="btn" id="bSync">Auf allen Geräten spielen<small id="syncInfo">Handy, iPad und Laptop mit einem Spielstand</small></button>
     <button class="btn" id="bHelp">Steuerung</button>
     <button class="btn" id="bInstall">Als App installieren<small>Symbol auf dem Home-Bildschirm, läuft auch ohne Internet</small></button>
-    <div class="foot"><span class="keyb">Am besten mit Tastatur und Maus</span><span class="touchonly">Am Handy im Querformat spielen</span> · Ton an · ca. 1 Stunde Spielzeit<br><span id="fassung">Version 1</span> · Spielstand bleibt bei Updates erhalten</div>
+    <div class="foot"><span class="keyb">Am besten mit Tastatur und Maus</span><span class="touchonly">Am Handy im Querformat spielen</span> · Ton an · ca. 1 Stunde Spielzeit<br><span id="fassung">Version 1</span> · Spielstand bleibt bei Updates erhalten · <button class="vor" id="bIntro">▶ Vorspann ansehen</button></div>
   </div>
 </div>
 
@@ -337,6 +337,32 @@ body:not(.touch) .touchonly{display:none}
 #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:35;transition:opacity .7s;display:flex;align-items:center;justify-content:center;font-style:italic;font-size:22px;color:var(--dim)}
 #fade.on{opacity:1;pointer-events:auto}
 </style>
+<!-- Vorspann: Kinobalken, Untertitel, Standbild -->
+<style>
+#c{transition:filter .18s}
+#c.standbild{filter:sepia(.62) saturate(.8) contrast(1.12) brightness(.94)}
+#intro{position:fixed;inset:0;z-index:38;display:none;pointer-events:none}
+#intro.on{display:block}
+#intro .lb{position:absolute;left:0;right:0;height:0;background:#000;transition:height 1.1s cubic-bezier(.2,.7,.2,1)}
+#intro .lb.t{top:0}#intro .lb.b{bottom:0}
+#intro.go .lb{height:11vh}
+#introVig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 48%,rgba(0,0,0,0) 45%,rgba(20,10,4,.55) 100%);opacity:0;transition:opacity .3s}
+#intro.frozen #introVig{opacity:1}
+#introFlash{position:absolute;inset:0;background:#fff8e6;opacity:0}
+#introSub{position:absolute;left:6%;right:6%;bottom:calc(11vh + 2.2vh);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(17px,2.7vw,32px);line-height:1.3;color:#fff7e4;text-shadow:0 2px 3px #000,0 0 14px rgba(0,0,0,.85)}
+#introSub span{display:block}
+#introSub span+span{margin-top:.35em}
+#introFade{position:absolute;inset:0;background:#000;opacity:0;transition:opacity 1s;display:flex;align-items:center;justify-content:center}
+#intro.dark #introFade{opacity:1}
+#introLater{font-family:'Cinzel',Georgia,serif;font-weight:800;color:var(--gold);font-size:clamp(24px,4vw,44px);opacity:0;transition:opacity 1s;text-shadow:0 2px 12px #000}
+#intro.later #introLater{opacity:1}
+#introSkip{position:absolute;right:max(14px,env(safe-area-inset-right));top:calc(11vh + 12px);pointer-events:auto;background:rgba(0,0,0,.45);color:#e9dfc8;border:1px solid rgba(255,255,255,.35);border-radius:20px;padding:8px 16px;font:600 15px 'Alegreya Sans',sans-serif;cursor:pointer;opacity:0;transition:opacity .6s .8s}
+#intro.go #introSkip{opacity:1}
+#intro.dark #introSkip{display:none}
+#title .foot .vor{background:none;border:0;padding:0;color:var(--gold);font:inherit;text-decoration:underline;cursor:pointer}
+</style>
+<div id="intro"><div class="lb t"></div><div class="lb b"></div><div id="introVig"></div><div id="introFlash"></div><div id="introSub"></div><div id="introFade"><div id="introLater"></div></div><button id="introSkip">Überspringen ›</button></div>
+
 <div id="card" class="ov"><div class="skip" id="cSkip"></div><div class="num2" id="cNum"></div><h2 id="cTitle"></h2><div class="sub2" id="cSub"></div><div class="age" id="cAge"></div></div>
 <div id="fade"><span id="fadeT"></span></div>
 

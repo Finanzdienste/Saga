@@ -8,7 +8,7 @@
  * VERSION zusammen mit FASSUNG in js/main.js hochzählen (s1 ↔ 1, s2 ↔ 2, …).
  */
 
-const VERSION = 's5';
+const VERSION = 's6';
 const CACHE = `saga-${VERSION}`;
 
 const SHELL = [
@@ -21,7 +21,7 @@ const SHELL = [
   './icon-maskable-512.png',
   './apple-touch-icon.png',
   './js/main.js',
-  './js/sync.js',
+  './js/sync.js', './js/intro.js',
   './js/world.js',
   './js/models.js',
   './js/entities.js',

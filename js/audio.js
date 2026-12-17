@@ -39,6 +39,30 @@ export class Sound {
   horn() { if (!this.ctx || this.muted) return; [0, 0.05].forEach((d) => this.tone(1.6, 110 + d * 40, 112, 'sawtooth', 0.12, 0.25, d)); this.tone(1.6, 165, 166, 'sawtooth', 0.08, 0.3, 0.1); }
   thud() { this.tone(0.4, 90, 35, 'sine', 0.8); this.noise(0.3, 400, 60, 0.7, 0.5, 'lowpass'); }
   roar() { this.tone(0.9, 110, 60, 'sawtooth', 0.3, 0.08); this.noise(0.9, 600, 150, 0.6, 0.4, 'lowpass', 0.08); }
+  // Rauschen in Schleife (für Klänge, die länger als eine Sekunde dauern)
+  _loop(dur, f0, f1, q, peak, type, a, delay = 0) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+    s.connect(f); this._env(f, t, a, dur, peak); s.start(t); s.stop(t + a + dur + 0.05);
+  }
+  // Drachengebrüll: tief, rau, lang
+  dragonRoar(k = 1) {
+    this.tone(1.7 * k, 150, 52, 'sawtooth', 0.32 * k, 0.12); this.tone(1.6 * k, 98, 38, 'square', 0.16 * k, 0.15);
+    this.tone(1.2 * k, 230, 110, 'sawtooth', 0.1 * k, 0.1, 0.1);
+    this._loop(1.8 * k, 1100, 180, 0.5, 0.55 * k, 'lowpass', 0.12);
+  }
+  // Feueratem: Fauchen und Prasseln
+  fire(dur = 2) {
+    this._loop(dur, 500, 260, 0.4, 0.6, 'lowpass', 0.12); this._loop(dur, 2600, 1300, 0.7, 0.16, 'bandpass', 0.15);
+    for (let i = 0; i < 9; i++) this._loop(0.06, 3000, 1500, 2, 0.12, 'bandpass', 0.004, 0.2 + Math.random() * (dur - 0.3));
+  }
+  // Plattenkratzer beim Standbild
+  scratch() {
+    [[0, 2600, 320, 0.13, 0.7], [0.14, 380, 2400, 0.1, 0.6], [0.26, 2000, 160, 0.22, 0.5]].forEach(([d, f0, f1, dur, pk]) => this._loop(dur, f0, f1, 3, pk, 'bandpass', 0.004, d));
+    this.tone(0.3, 140, 60, 'sawtooth', 0.15, 0.005, 0.02);
+  }
   howl() { this.tone(1.2, 420, 600, 'sine', 0.12, 0.2); this.tone(0.8, 600, 380, 'sine', 0.1, 0.1, 1.0); }
   cluck() { this.tone(0.06, 900, 600, 'square', 0.08); this.tone(0.06, 1000, 700, 'square', 0.07, 0.005, 0.09); }
   arrow() { this.noise(0.18, 3000, 1500, 3, 0.2); }

@@ -9,10 +9,11 @@ import { HERO_STAGE, buildCollectible, buildLogPile } from './models.js';
 import { clamp, lerp, angDiff, fmtM } from './util.js';
 import { initTouch, touchText } from './touch.js';
 import { Sync, normCode, zeigeCode, weiter } from './sync.js';
+import { Intro } from './intro.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 5;
+export const FASSUNG = 6;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
@@ -469,7 +470,7 @@ function frage(titel, text, knoepfe) {
 }
 // ein anderes Gerät ist weiter
 async function neuerStand(w, ablehnen) {
-  if (state === 'title' || state === 'loading' || state === 'create') {
+  if (state === 'title' || state === 'loading' || state === 'create' || state === 'intro') {
     writeSave(w);
     if (state === 'title') { showTitle(); G.toast('Spielstand vom anderen Gerät geholt: ' + kurz(w)); }
     syncInfo();
@@ -552,6 +553,7 @@ function bindInput() {
     if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (!e.repeat) pressed.add(e.code);
     keys.add(e.code);
+    if (state === 'intro' && intro && ['Escape', 'Enter', 'Space'].includes(e.code)) intro.skip();
     if (e.code === 'Escape' && !locked) { if (state === 'play') openPause(); else if (state === 'pause') resume(); }
     if (e.code === 'KeyM' && (state === 'play' || state === 'pause')) toggleMusic();
   });
@@ -640,7 +642,8 @@ function bindUI() {
   $('#bHelp2').onclick = () => { $('#help').classList.add('on'); };
   $('#bHelpOk').onclick = () => { $('#help').classList.remove('on'); };
   $('#bBack').onclick = () => { $('#create').classList.remove('on'); leaveCreate(); showTitle(); };
-  $('#bStart').onclick = () => { G.snd.init(); askPersist(); newGame(); };
+  $('#bStart').onclick = () => { G.snd.init(); askPersist(); playIntro(newGame); };
+  $('#bIntro').onclick = () => { G.snd.init(); playIntro(showTitle); };
   $('#bResume').onclick = () => resume();
   $('#bTitle').onclick = () => { save(); $('#pause').classList.remove('on'); clearWorld(); setupChapter(1, 0); G.q = null; showTitle(); };
   $('#bRevive').onclick = () => revive();
@@ -672,6 +675,15 @@ function bindUI() {
   addEventListener('pointerup', () => { crDrag = null; });
   addEventListener('pointercancel', () => { crDrag = null; });
   crSel();
+}
+// ---------------- Vorspann ----------------
+// Neue Saga: erst Amy als Erwachsene gegen den Drachen, dann beginnt das Spiel mit ihr als Kind
+let intro = null;
+function playIntro(after) {
+  ['#title', '#create', '#hud'].forEach((s) => $(s).classList.remove('on'));
+  leaveCreate();
+  state = 'intro';
+  intro = new Intro({ G, scene, camera, renderer, sun, hemi, world, onEnd: () => { const it = intro; intro = null; it.dispose(); applyEnv(1); after(); } });
 }
 // ---------------- Figurenbauer ----------------
 let crAge = 1, crYaw = 0.35, crIdle = 0, crDrag = null, crHidden = [];
@@ -957,11 +969,14 @@ function tick(dt, t, render) {
   if (pl !== bodyPlay) { bodyPlay = pl; document.body.classList.toggle('playing', pl); if (!pl && touch) touch.release(); }
   if (lk !== bodyLock) { bodyLock = lk; document.body.classList.toggle('locked', lk); if (lk && touch) touch.release(); }
   if (state === 'play') updateGame(dt);
+  else if (state === 'intro' && intro) intro.update(dt);
   else if (state === 'title' || state === 'create') titleCamera(dt, t);
   // NPCs auch im Titelbild bewegen
   if (state === 'title' || state === 'create') for (const id in G.npcs) G.npcs[id].update(dt);
-  world.update(dt, camera.position);
-  fx.update(dt, camera.position);
+  // im Vorspann läuft die Welt mit (Zeitlupe, Standbild)
+  const wdt = state === 'intro' && intro ? intro.wdt : dt;
+  world.update(wdt, camera.position);
+  fx.update(wdt, camera.position);
   // Sonne folgt
   const P = G.player.pos;
   sun.position.set(P.x + G.sunDir.x * 90, P.y + G.sunDir.y * 90, P.z + G.sunDir.z * 90);
@@ -1043,4 +1058,4 @@ function updateGame(dt) {
 boot().catch((e) => { console.error(e); $('#loadtxt').textContent = 'Fehler beim Laden: ' + e.message; });
 
 // Testhilfe (nur mit ?debug in der Adresse)
-if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, save: () => save(), openPause: () => openPause(), run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };
+if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, save: () => save(), openPause: () => openPause(), run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, get intro() { return intro; }, playIntro, get manual() { return manual; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };

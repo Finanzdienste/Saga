@@ -979,3 +979,202 @@ export function buildHero(chapter, look, extra = {}) {
   const style = look.style === 'braids' ? st.gear.hairStyle : look.style || st.gear.hairStyle;
   return new Humanoid({ female: true, skin: look.skin || '#eac0a0', hair: hairColor(look.hair || 'blond'), eyes: look.eyes || '#3b6a96', headRatio: st.headRatio, width: st.wMin, ...st.gear, hairStyle: style, hairLen: HAIRLEN[chapter], freckles: !!look.freckles, ...extra });
 }
+
+// ---------- Drache (für den Vorspann) ----------
+// Blick nach +z. Hals, Schwanz und Flügel sind Gelenkketten; die Flughaut wird
+// in jedem Bild aus den Flügelknochen neu gespannt, damit sie nie aufreißt.
+export class Dragon {
+  constructor() {
+    const M = this.M = new MatSet();
+    this.root = new THREE.Group();
+    this.t = 0; this.ph = 0;
+    this.st = { flap: 0, spread: 0, fly: 0, neckP: 0, neckY: 0, headP: 0, jaw: 0, glow: 0, rear: 0, crouch: 0, tuck: 0 };
+    const red = M.get('#7a2216'), dark = M.get('#4e140c'), belly = M.get('#8e4a2a'), horn = M.get('#e8dec6'), claw = M.get('#231c19'), spike = M.get('#36110b');
+    const CB = chamfer(0.3), CBs = chamfer(0.22), CBt = chamfer(0.26, 0.18, 0.1);
+    // Körper
+    this.body = grp(this.root, 0, 2.7, 0);
+    rb(this.body, CB, red, 2.3, 2.0, 4.4, 0, 0, -0.2);
+    rb(this.body, CB, red, 2.7, 2.35, 2.3, 0, 0.22, 1.35);
+    rb(this.body, CBs, belly, 1.75, 0.55, 3.9, 0, -0.88, 0.2);
+    for (let i = 0; i < 7; i++) gm(this.body, GEO.cone4, spike, 0.42 - i * 0.03, 0.8 - i * 0.05, 0.5, 0, 1.2 + (i < 2 ? 0.18 : 0) - i * 0.03, 2.0 - i * 0.7, -0.45, Math.PI / 4, 0);
+    // Hals: fünf Glieder, vom Brustkorb nach vorn oben
+    this.neck = []; let par = this.body, p = [0, 0.95, 2.2];
+    for (let i = 0; i < 5; i++) {
+      const g = grp(par, p[0], p[1], p[2]), s = 1.2 - i * 0.08;
+      rb(g, CB, red, s, s * 0.95, 1.05, 0, 0, 0.42);
+      rb(g, CBs, belly, s * 0.5, s * 0.22, 0.95, 0, -s * 0.44, 0.42);
+      gm(g, GEO.cone4, spike, 0.26, 0.55, 0.34, 0, s * 0.55, 0.3, -0.5, Math.PI / 4, 0);
+      this.neck.push(g); par = g; p = [0, 0, 0.86];
+    }
+    // Kopf mit Hörnern, glühenden Augen und Kiefer
+    const head = this.head = grp(par, 0, 0, 0.7); head.scale.setScalar(1.45);
+    rb(head, CB, red, 1.2, 0.9, 1.25, 0, 0.12, 0.35);
+    rb(head, CBt, red, 0.82, 0.52, 1.4, 0, 0.02, 1.5);
+    rb(head, CBs, dark, 0.86, 0.16, 1.1, 0, 0.3, 1.25);
+    for (const s of [-1, 1]) {
+      rb(head, CBs, dark, 0.36, 0.2, 0.72, s * 0.4, 0.52, 0.6, 0.22, 0, s * 0.25);
+      gm(head, GEO.cone6, horn, 0.24, 1.7, 0.24, s * 0.42, 0.82, -0.62, -1.15, 0, -s * 0.3);
+      gm(head, GEO.cone6, horn, 0.16, 0.95, 0.16, s * 0.6, 0.2, -0.38, -1.4, 0, -s * 0.7);
+      gm(head, GEO.cone4, spike, 0.14, 0.5, 0.1, s * 0.62, -0.05, 0.2, -1.2, 0, -s * 1.2);
+      rb(head, CBs, claw, 0.1, 0.07, 0.12, s * 0.2, 0.3, 2.15);
+      for (let k = 0; k < 4; k++) gm(head, GEO.cone4, horn, 0.08, 0.22, 0.08, s * 0.32, -0.3, 1.0 + k * 0.28, Math.PI, 0, 0);
+    }
+    const eye = M.get('#ffd24a', '#ffb01e');
+    for (const s of [-1, 1]) rb(head, BOX, eye, 0.1, 0.1, 0.2, s * 0.53, 0.33, 0.82, 0, s * 0.3, 0);
+    this.mouthMat = M.get('#ff7a2a', '#ff4a10');
+    rb(head, BOX, this.mouthMat, 0.5, 0.06, 1.3, 0, -0.24, 1.25);
+    this.jaw = grp(head, 0, -0.26, 0.15);
+    rb(this.jaw, CB, red, 0.74, 0.26, 2.05, 0, -0.12, 1.0);
+    rb(this.jaw, CBs, belly, 0.5, 0.1, 1.7, 0, -0.26, 0.85);
+    for (const s of [-1, 1]) for (let k = 0; k < 4; k++) gm(this.jaw, GEO.cone4, horn, 0.08, 0.2, 0.08, s * 0.28, 0.08, 0.75 + k * 0.28);
+    rb(this.jaw, BOX, M.get('#5a1410', '#3a0804'), 0.46, 0.05, 1.5, 0, 0.02, 0.95);
+    // Schwanz: neun Glieder mit Stacheln und einer Spitze am Ende
+    this.tail = []; par = this.body; p = [0, 0.15, -2.3];
+    for (let i = 0; i < 9; i++) {
+      const g = grp(par, p[0], p[1], p[2]), s = 1.0 - i * 0.095;
+      rb(g, CB, red, s, s * 0.88, 0.98, 0, 0, -0.45);
+      if (i % 2 === 0) gm(g, GEO.cone4, spike, 0.25 * s + 0.08, 0.5 * s + 0.15, 0.3, 0, s * 0.5, -0.4, -0.6, Math.PI / 4, 0);
+      this.tail.push(g); par = g; p = [0, 0, -0.86];
+    }
+    rb(par, CBs, dark, 0.95, 0.12, 1.0, 0, 0, -1.2, 0, Math.PI / 4, 0);
+    // Beine: hinten kräftig, vorn kleiner, je drei Krallen
+    const claws = (g, z) => { for (let k = -1; k <= 1; k++) gm(g, GEO.cone4, claw, 0.12, 0.42, 0.12, k * 0.2, -0.15, z, Math.PI / 2 + 0.2, 0, 0); };
+    this.legs = [];
+    for (const s of [-1, 1]) {
+      const L = grp(this.body, s * 1.05, -0.3, -1.35);
+      rb(L, CB, red, 0.85, 1.6, 1.35, 0, -0.45, 0.12);
+      const K = grp(L, 0, -1.2, 0.45);
+      rb(K, CB, red, 0.5, 1.15, 0.55, 0, -0.45, -0.22, 0.45, 0, 0);
+      const A = grp(K, 0, -0.95, -0.5);
+      rb(A, CBs, dark, 0.62, 0.3, 1.0, 0, -0.1, 0.35); claws(A, 0.95);
+      const F = grp(this.body, s * 1.1, -0.15, 1.65);
+      rb(F, CB, red, 0.58, 1.3, 0.68, 0, -0.55, 0);
+      const E = grp(F, 0, -1.15, -0.1);
+      rb(E, CB, red, 0.44, 1.1, 0.46, 0, -0.5, 0.1);
+      const W = grp(E, 0, -1.1, 0.2);
+      rb(W, CBs, dark, 0.52, 0.26, 0.72, 0, -0.12, 0.25); claws(W, 0.72);
+      this.legs.push({ L, K, A, F, E, W });
+    }
+    // Flügel: Oberarm, Unterarm, drei Finger; links gespiegelt
+    this.wings = [];
+    const bone = (g, a, b, t) => { const dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz); rb(g, CBs, dark, l, t, t, (a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2, 0, Math.atan2(-dz, dx), 0); };
+    const FING = [[6.6, 0, -0.5], [5.3, 0, -2.7], [3.4, 0, -3.8]];
+    for (const s of [1, -1]) {
+      const R = grp(this.body, s * 1.0, 0.95, 0.9); R.scale.x = s;
+      const S = grp(R);
+      rb(S, CB, red, 3.4, 0.42, 0.5, 1.6, 0, 0.15, 0, -0.09, 0);
+      const E = grp(S, 3.2, 0, 0.3);
+      rb(E, CB, red, 3.1, 0.3, 0.34, 1.5, 0, 0, 0, 0, 0);
+      gm(E, GEO.cone4, horn, 0.14, 0.5, 0.14, 3.15, 0.1, 0.3, Math.PI / 2 - 0.3, 0, 0);
+      for (const f of FING) bone(E, [3.0, 0, 0], f, 0.13);
+      this.wings.push({ R, S, E });
+    }
+    bakeAll(this.root, M);
+    // Flughaut: ein Netz je Flügel, Punkte in Flügelwurzel-Koordinaten
+    this.memMat = new THREE.MeshLambertMaterial({ color: '#8e2c1c', side: THREE.DoubleSide, flatShading: true });
+    M.all.push(this.memMat);
+    const W0 = [3.0, 0, 0], J = [0.1, 0, -3.45];
+    const mid = (a, b, k) => [lerp((a[0] + b[0]) / 2, W0[0], k), 0, lerp((a[2] + b[2]) / 2, W0[2], k)];
+    // [Knochen (0 = Schulter, 1 = Ellbogen), Punkt]
+    const E_ = (q) => [1, q], S_ = (q) => [0, q];
+    const tri = [
+      [E_(W0), E_(FING[0]), E_(mid(FING[0], FING[1], 0.22))], [E_(W0), E_(mid(FING[0], FING[1], 0.22)), E_(FING[1])],
+      [E_(W0), E_(FING[1]), E_(mid(FING[1], FING[2], 0.2))], [E_(W0), E_(mid(FING[1], FING[2], 0.2)), E_(FING[2])],
+      [E_(W0), E_(FING[2]), E_(mid(FING[2], J, 0.18))], [E_(W0), E_(mid(FING[2], J, 0.18)), E_(J)],
+      [E_(W0), E_(J), E_([0, 0, 0])],
+      [S_([0, 0, 0]), E_([0, 0, 0]), E_(J)], [S_([0, 0, 0]), E_(J), S_([1.7, 0, -2.75])], [S_([0, 0, 0]), S_([1.7, 0, -2.75]), S_([-0.4, -0.3, -2.7])],
+    ];
+    this.memPts = tri.flat();
+    for (const w of this.wings) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.memPts.length * 3), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.memPts.length * 3), 3));
+      M.geos.push(g);
+      w.mem = new THREE.Mesh(g, this.memMat); w.mem.castShadow = true; w.mem.frustumCulled = false;
+      w.R.add(w.mem);
+    }
+    this.update(0, {});
+  }
+  // s: { flap, rate, spread, fly, neckP, neckY, headP, jaw, glow, rear, crouch, tuck } – Zielwerte, werden weich angesteuert
+  update(dt, s) {
+    this.t += dt; const S = this.st, kf = 1 - Math.exp(-dt * 5), kj = 1 - Math.exp(-dt * 10);
+    for (const k in S) if (s[k] !== undefined) S[k] += (s[k] - S[k]) * (k === 'jaw' || k === 'crouch' ? kj : dt ? kf : 1);
+    const prev = Math.sin(this.ph);
+    this.ph += dt * (s.rate || 1.2) * Math.PI * 2;
+    this.downbeat = S.flap > 0.4 && prev > 0 && Math.sin(this.ph) <= 0;
+    const t = this.t, rear = S.rear, fly = S.fly;
+    // Körper: Aufbäumen um die Hinterbeine, Atmen
+    const br = Math.sin(t * 1.3) * 0.04;
+    this.body.position.y = 2.7 + rear * 0.75 - S.crouch * 0.5 + br * (1 - fly);
+    this.body.rotation.x = -rear * 0.42 + S.crouch * 0.06 + fly * 0.05;
+    // Hals: S-Kurve, neckP > 0 senkt den Kopf nach vorn
+    const NR = [-0.5, -0.28, -0.02, 0.22, 0.3], NW = [0.3, 0.26, 0.2, 0.14, 0.1];
+    for (let i = 0; i < 5; i++) {
+      const g = this.neck[i];
+      g.rotation.x = lerp(NR[i], NR[i] * 0.2, fly) + S.neckP * NW[i] * 1.8 + rear * (i < 2 ? 0.1 : -0.08);
+      g.rotation.y = S.neckY / 5 + Math.sin(t * 0.9 - i * 0.4) * 0.025;
+    }
+    this.head.rotation.x = 0.12 + S.headP - S.neckP * 0.2 + rear * 0.05;
+    // Kopf auf ein Ziel richten (z. B. die Heldin): Hals dreht mit, der Kopf nickt nach
+    if (s.aim) {
+      this.root.updateWorldMatrix(true, false);
+      const tl = _da.copy(s.aim); this.root.worldToLocal(tl);
+      S.neckY += (clamp(Math.atan2(tl.x, tl.z), -1.1, 1.1) - S.neckY) * (dt ? kf : 1);
+      for (let i = 0; i < 5; i++) this.neck[i].rotation.y = S.neckY / 5;
+      this.head.updateWorldMatrix(true, false);
+      const hp = _db.setFromMatrixPosition(this.head.matrixWorld), f = _dv.set(0, 0, 1).transformDirection(this.head.matrixWorld);
+      const want = _da.copy(s.aim).sub(hp).normalize();
+      const err = clamp(Math.asin(clamp(want.y, -1, 1)) - Math.asin(clamp(f.y, -1, 1)), -1, 1);
+      this.aimP = (this.aimP || 0) + (err - (this.aimP || 0)) * (dt ? kf : 1);
+      this.head.rotation.x = clamp(this.head.rotation.x - this.aimP, -1.2, 1.2);
+    } else this.aimP = (this.aimP || 0) * (1 - kf);
+    this.jaw.rotation.x = S.jaw * 0.42 + Math.max(0, Math.sin(t * 2.2)) * 0.03;
+    this.mouthMat.emissiveIntensity = 0.25 + S.glow * 1.6;
+    // Schwanz: Welle, im Flug gestreckt
+    for (let i = 0; i < 9; i++) {
+      const g = this.tail[i];
+      g.rotation.y = Math.sin(t * 1.5 - i * 0.55) * (0.05 + i * 0.012) * (1 - fly * 0.6);
+      g.rotation.x = lerp(i === 0 ? 0.32 : -0.035, i === 0 ? 0.05 : 0.0, fly) + Math.sin(t * 1.1 - i * 0.5) * 0.02;
+    }
+    // Beine: stehen, beim Fliegen anziehen
+    const tk = Math.max(fly, S.tuck), cr = S.crouch;
+    for (const l of this.legs) {
+      l.L.rotation.x = lerp(rear * 0.42 - cr * 0.3, 1.05, tk);
+      l.K.rotation.x = lerp(cr * 0.6, -0.4, tk);
+      l.A.rotation.x = lerp(-rear * 0.0 - cr * 0.3, 0.9, tk);
+      l.F.rotation.x = lerp(-rear * 0.9 - cr * 0.2, 0.75, tk);
+      l.E.rotation.x = lerp(-rear * 0.7 + cr * 0.4, -1.5, tk);
+      l.W.rotation.x = lerp(rear * 0.5, 0.6, tk);
+    }
+    // Flügel: Gleiten, Schlagen, drohend gespreizt
+    const ph = this.ph, sn = Math.sin(ph);
+    const fz = 0.22 + sn * 0.9, fy = 0.08 + Math.cos(ph) * 0.12, ez = -0.4 * Math.sin(ph - 0.9), ey = -0.12 - Math.max(0, -sn) * 0.25;
+    const gz = 0.06, gy = 0.05, gez = 0.06, gey = -0.05;
+    const pz = 0.72, py = 0.42, pez = -0.28, pey = -0.75;
+    for (const w of this.wings) {
+      w.S.rotation.z = lerp(lerp(gz, fz, S.flap), pz, S.spread) + Math.sin(t * 0.8) * 0.03;
+      w.S.rotation.y = lerp(lerp(gy, fy, S.flap), py, S.spread);
+      w.E.rotation.z = lerp(lerp(gez, ez, S.flap), pez, S.spread);
+      w.E.rotation.y = lerp(lerp(gey, ey, S.flap), pey, S.spread);
+      w.S.rotation.x = lerp(0, -0.12 * Math.cos(ph), S.flap);
+      this.stretch(w);
+    }
+  }
+  stretch(w) {
+    w.S.updateMatrix(); w.E.updateMatrix();
+    const mS = w.S.matrix, mSE = _dm.multiplyMatrices(w.S.matrix, w.E.matrix);
+    const pa = w.mem.geometry.attributes.position, na = w.mem.geometry.attributes.normal, P = this.memPts;
+    for (let i = 0; i < P.length; i++) { _dv.fromArray(P[i][1]).applyMatrix4(P[i][0] ? mSE : mS); pa.setXYZ(i, _dv.x, _dv.y, _dv.z); }
+    for (let i = 0; i < P.length; i += 3) {
+      _da.fromBufferAttribute(pa, i); _db.fromBufferAttribute(pa, i + 1); _dv.fromBufferAttribute(pa, i + 2);
+      _db.sub(_da); _dv.sub(_da); _db.cross(_dv).normalize();
+      for (let k = 0; k < 3; k++) na.setXYZ(i + k, _db.x, _db.y, _db.z);
+    }
+    pa.needsUpdate = true; na.needsUpdate = true;
+  }
+  // Maulspitze und Blickrichtung des Kopfes in Weltkoordinaten
+  mouth(out) { this.head.updateWorldMatrix(true, false); return out.set(0, -0.2, 2.25).applyMatrix4(this.head.matrixWorld); }
+  headDir(out) { this.head.updateWorldMatrix(true, false); return out.set(0, 0, 1).transformDirection(this.head.matrixWorld); }
+  dispose() { this.M.dispose(); }
+}
+const _dm = new THREE.Matrix4(), _dv = new THREE.Vector3(), _da = new THREE.Vector3(), _db = new THREE.Vector3();

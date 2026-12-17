@@ -4,6 +4,8 @@ Ein 3D-Wikinger-Rollenspiel im Browser, gebaut von Tobi für Amy. Man spielt
 eine Kriegerin von ihrer Kindheit bis zur Legende: Sie beginnt mit sechs
 Jahren und 1,10 m mit einem Holzschwert und wird mit jeder Heldentat größer,
 breiter und stärker – am Ende ist sie eine zwei Meter große Schildmaid.
+Eine neue Saga beginnt mit einem Vorspann, in dem sie als Erwachsene gegen
+einen Drachen kämpft; dann springt die Geschichte zurück in ihre Kindheit.
 
 **Adresse:** https://finanzdienste.github.io/Saga/
 
@@ -262,15 +264,71 @@ eingeben mit Auswahl). Alle anderen Tests sperren Supabase, damit nie in die
 echte Tabelle geschrieben wird. Die Funktionen selbst am 17.12.2026 einmal mit
 einem Test-Code gegen den echten Server geprüft (danach gelöscht).
 
+## Drachen-Vorspann (Version 6, 17.12.2026)
+
+> Tobi, 17.12.2026: *„Lass das game mal starten mit soner übelst geilen 3d
+> Szene wo Amy erwachsen ist und gegen nen Drachen kämpft. Also Sone
+> kamerafahrt. Und als Untertitel "Well, You probaly be wondering how i Ended up
+> in this Situation. Well, let me explain" und dann geht halt das Spiel so los
+> und sie ist n kind und so“*
+
+**Vorher** begann eine neue Saga nach dem Figurenbauer sofort mit der
+Kapitelkarte und Amy als Kind.
+
+**Jetzt** (`js/intro.js`, Drache `Dragon` in `js/models.js`, Klänge in
+`js/audio.js`, Ablauf in `js/main.js`, Bild in `index.html`): Nach „Die Saga
+beginnt“ läuft ein Film von gut 20 Sekunden mit Kinobalken, in der Arena am
+Berg bei Abendrot, mit Amy als Erwachsene (Aussehen aus dem Figurenbauer, ohne
+Umhang):
+1. Der Drache kreist über der brennenden Arena und fliegt über die Kamera
+   hinweg (Schatten am Boden, Flügelschläge, Horn, Kampfmusik).
+2. Er landet (Beben, Staub), bäumt sich auf und brüllt.
+3. Feueratem: Amy hält den Schild hinein, die Flammen spritzen seitlich an
+   ihr vorbei, sie wird ein Stück zurückgeschoben; danach brennt es um sie.
+4. Sie rennt auf ihn zu und springt mit erhobener Axt; Zeitlupe, die Kamera
+   fährt seitlich herum.
+5. **Standbild** im Sprung: Plattenkratzer, Musik bricht ab, weißer Blitz,
+   Sepia, und der Untertitel tippt sich: *„Well, you're probably wondering how
+   I ended up in this situation.“* – *„Well, let me explain …“*
+6. Schwarz, *„Viele Jahre früher …“*, dann beginnt Kapitel 1 mit Amy als Kind.
+
+Den Untertitel hat Tobi auf Englisch geschrieben; er bleibt Englisch,
+Rechtschreibung leicht geglättet („probaly be wondering how i Ended up“ →
+„you're probably wondering how I ended up“). Text in `INTRO_TEXT`.
+
+- **Überspringen:** Knopf oben rechts, oder Escape, Enter, Leertaste.
+- **Noch einmal ansehen:** im Titel unten „▶ Vorspann ansehen“ (legt keinen
+  Spielstand an, danach wieder Titel).
+- Der Drache ist wie alle Figuren im Spiel erzeugt: Hals, Schwanz, Beine und
+  Flügel als Gelenkketten, die Flughaut wird jedes Bild aus den Knochen neu
+  gespannt. Feuer, Rauch und Glut sind eine Punktwolke mit einem Zeichenaufruf.
+  Keine Dateien, läuft offline.
+- Am Handy hochkant rückt die Kamera weiter weg, damit Drache und Heldin ins
+  Bild passen.
+
+**Warum so:** Der Film zeigt gleich, wohin die Saga führt (die Legende des
+Nordens), und der Sprung zurück erklärt, warum sie als Kind anfängt. Die Arena
+am Berg ist der größte freie Platz der Welt; nichts wird neu geladen, darum
+startet der Film ohne Wartezeit.
+
+**Geprüft:** `tests/spiel.test.mjs`, „Vorspann: erwachsene Amy gegen den
+Drachen …“ (Drache fliegt erst hoch, Feueratem mit vielen Flammen, Amy hält den
+Schild, springt, Standbild steht still, Untertitel vollständig, „Viele Jahre
+früher …“, danach Kapitel 1 als Kind, Spielstand angelegt) und „Vorspann:
+überspringen per Knopf und Taste, vom Titel aus noch einmal ansehen“. Die
+übrigen Tests überspringen den Vorspann (`vorspannWeg`). Bilder in vier
+Bildschirmgrößen im Test-Browser angesehen.
+
 ## Dateien
 
-- `index.html` – Oberfläche (Titel, Figurenbauer, Installations-Pop-up, HUD, Dialoge, Menüs)
+- `index.html` – Oberfläche (Titel, Figurenbauer, Vorspann, Installations-Pop-up, HUD, Dialoge, Menüs)
 - `js/main.js` – Spielschleife, Kamera, Eingabe, Kapitel, Speichern, `FASSUNG`
 - `js/world.js` – Gelände (Höhenfunktion), Dorf, Lager, Insel, Bäume, Kollisionen, Orte `PL`
-- `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn), Waffen, Schiff, Requisiten, `HERO_STAGE`
+- `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn, Drache), Waffen, Schiff, Requisiten, `HERO_STAGE`
 - `js/entities.js` – Heldin, Gegnertypen `ETYPES` mit KI, NPCs, Geschosse, Essen
 - `js/quests.js` – alle Kapitel, Aufgaben und Dialoge, NPCs je Kapitel
 - `js/sync.js` – Abgleich des Spielstands über Supabase (Code, Regel „Fortschritt gewinnt“)
+- `js/intro.js` – Drachen-Vorspann: Kamerafahrt, Feuer, Zeitlupe, Standbild mit Untertitel
 - `supabase/saga_spielstaende.sql` – Abschrift von Tabelle und Funktionen auf dem Server
 - `js/touch.js` – Handy-Steuerung (Stick, Wischen, Knöpfe) und Hinweise in Handy-Sprache
 - `js/fx.js`, `js/audio.js` – Effekte (Funken, Schwungspuren, Trefferblitze, Druckwellen) und Klänge (alles erzeugt, keine Dateien)
@@ -337,7 +395,7 @@ und bekommt unten einen eigenen Abschnitt.
 | 3 | Echte Animationen (Gelenke, weiche Übergänge, Zopf/Umhang), Wucht im Kampf (Trefferstopp, Wackeln, Funken, Zeitlupe) | erledigt |
 | 4 | Hühner-Fix, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen (Tobis Rückmeldungen vom 17.12., vorgezogen) | erledigt |
 | 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
-| 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 7 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
 | 8 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
 | 9 | Schönere Welt (Gras, Wasser, Wolken, Licht je Kapitel), Musik (erzeugt, offline) | offen |
@@ -363,6 +421,8 @@ Bekannt:
   einmal mit `curl` gegen den echten Server geprüft, nicht zwischen zwei echten
   Geräten. Zusammenführen gibt es nicht: Spielt Amy auf zwei Geräten
   gleichzeitig ohne Netz, gilt am Ende der Stand mit mehr Fortschritt.
+- Der Vorspann (Version 6) ist nur in Einzelbildern im Test-Browser
+  angesehen; wie flüssig er auf Amys Handy läuft, ist unbekannt.
 - Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
@@ -372,3 +432,4 @@ Bekannt:
 - **3** (17.12.2026): Figuren mit Gelenken und echten Bewegungen, Wucht im Kampf, Bitte um dauerhaften Speicher.
 - **4** (17.12.2026): Hühnerjagd repariert, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen als Voreinstellung.
 - **5** (17.12.2026): ein Spielstand auf allen Geräten (Supabase), Rückfrage vor neuer Saga, Maus wird in der Pause freigegeben.
+- **6** (17.12.2026): Drachen-Vorspann mit Kamerafahrt, Feueratem, Zeitlupe und Standbild mit Untertitel; danach beginnt die Saga als Kind.
