@@ -151,3 +151,48 @@ test('Handy: Knöpfe erscheinen, Stick läuft, Schlag schlägt, Reden-Knopf rede
   assert.deepEqual(fehler, []);
   await kontext.close();
 });
+
+test('Wucht im Kampf: Schwungspur, Trefferstopp, Rutschen beim Fallen, Zeitlupe beim Boss, Schritte', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext);
+  await seite.click('#bNew');
+  await seite.fill('#nameIn', 'Kriegerin');
+  await seite.click('#bStart');
+  for (let i = 0; i < 60; i++) {
+    const offen = await seite.evaluate(() => document.getElementById('dlg').style.display === 'block' || window.__saga.G.cardOn || window.__saga.G.fading);
+    if (!offen) break;
+    await seite.evaluate(() => window.__saga.run(2, 1 / 30, ['KeyE']));
+    await seite.waitForTimeout(150);
+  }
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, P = G.player;
+    s.setupChapter(2); G.lockInput = false;
+    const stops = []; const stop = G.stop.bind(G); G.stop = (t) => { stops.push(t); stop(t); };
+    // Schritte beim Laufen
+    let schritte = 0; const step = G.snd.step.bind(G.snd); G.snd.step = (...a) => { schritte++; step(...a); };
+    P.place(10, 10, 0); s.keys.add('KeyW'); s.run(40); s.keys.delete('KeyW'); s.run(10);
+    // ein Räuber direkt vor ihr
+    P.place(10, 10, 0);
+    const e = G.spawn('bandit', 10, 11.6, { alert: true, yaw: Math.PI }); e.cd = 99;
+    const hp0 = e.hp; let spur = 0, punkte = 0;
+    s.run(1, 1 / 30, ['KeyJ']);
+    for (let i = 0; i < 20; i++) { s.run(1); spur = Math.max(spur, G.fx.trails.length); for (const t of G.fx.trails) punkte = Math.max(punkte, t.s.length); }
+    const getroffen = e.hp < hp0;
+    // umfallen: der Körper rutscht weg
+    e.damage(e.hp + 10, P, { heavy: true, knock: 6 });
+    const x0 = e.pos.x, z0 = e.pos.z; s.run(15);
+    const rutsch = Math.hypot(e.pos.x - x0, e.pos.z - z0);
+    // Boss besiegt: Zeitlupe
+    const b = G.spawn('boar', 30, 30, {}); b.damage(b.hp + 10, P, { heavy: true });
+    return { stops, spur, punkte, getroffen, rutsch, slow: G.slowT, schritte, kante: !!P.model.weaponEdge };
+  });
+  assert.ok(r.kante, 'Figur kennt ihre Klinge');
+  assert.ok(r.getroffen, 'Schlag hat getroffen');
+  assert.ok(r.spur >= 1 && r.punkte >= 3, `Schwungspur gezeichnet (${r.spur}, ${r.punkte} Punkte)`);
+  assert.ok(r.stops.length >= 1 && r.stops[0] >= 0.04, 'Trefferstopp');
+  assert.ok(r.rutsch > 0.3, `besiegter Gegner rutscht (${r.rutsch.toFixed(2)} m)`);
+  assert.ok(r.slow > 1, 'Zeitlupe nach dem Boss');
+  assert.ok(r.schritte >= 3, `Schritte zu hören (${r.schritte})`);
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});

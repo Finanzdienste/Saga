@@ -81,16 +81,52 @@ Touch-Steuerung oben; sie gilt hier und im Artefakt. Während Dialogen sind die
 Kampfknöpfe ausgeblendet, Tippen schaltet den Dialog weiter. Test:
 `tests/spiel.test.mjs` („Handy: …“) mit `hasTouch` und 844×390.
 
+## Echte Animationen und Wucht im Kampf (Version 3, 17.12.2026)
+
+> Tobi hat aus den Vorschlägen gewählt: *„Echte Animationen“* (Figuren mit
+> Gelenken statt starrer Quader, weiches Laufen, Schwung beim Schlag, Rolle,
+> Treffer, Fallen, Zopf und Umhang schwingen mit) und *„Wucht im Kampf“*
+> (Einfrieren beim Treffer, Kamerawackeln, Funken, Staub, Zeitlupe beim letzten
+> Schlag gegen einen Boss).
+
+**Vorher** bestanden alle Figuren aus Quadern, die als Ganzes kippten; Arme und
+Beine pendelten nach einer Sinuskurve, ein Schlag war eine weiße Ringscheibe vor
+der Heldin, Treffer zeigten nur ein paar Würfel. Nur der schwere Schlag hielt das
+Spiel kurz an, und das Wackeln war zufälliges Zittern.
+
+**Jetzt** (`js/models.js`, `js/fx.js`, `js/entities.js`, `js/main.js`):
+- Figuren aus abgerundeten, sich verjüngenden Gliedern mit Schulter, Ellbogen,
+  Hüfte, Knie und Fuß, Augen mit Lidschlag, Brauen, Nase. Gleichfarbige Teile
+  eines Glieds werden zu einem Netz verschmolzen (weniger Zeichenaufrufe fürs Handy).
+- Bewegung: Gang mit Schrittlänge je nach Tempo, Becken senkt sich beim
+  Aufsetzen, Gewicht wechselt im Stand, Atmen. Schläge sind Schlüsselbilder
+  (Ausholen, Durchziehen, Nachschwingen), weich überblendet. Kampfhaltung, wenn
+  ein Gegner wach ist; der Kopf schaut zum Gegner oder zur Person, mit der man
+  spricht. Zöpfe und Umhang federn nach, Sterben knickt erst in den Knien ein.
+- Wucht: jede Klinge zieht eine Schwungspur; Treffer halten das Spiel kurz an
+  (leicht 0,05 s, dritter Kombo-Schlag 0,07 s, schwer 0,1 s, besiegter Gegner
+  0,09 s), Trefferblitz und Funken auf der getroffenen Seite. Schwere Schläge
+  und Sprünge der Bosse schicken eine Druckwelle über den Boden. Besiegte rutschen
+  in Schlagrichtung weg. Der letzte Schlag gegen einen Boss läuft 1,7 s in
+  Zeitlupe mit engerem Bild. Die Kamera schwingt weich und kippt leicht statt zu
+  zittern. Der Frostriese lässt bei jedem Schritt den Boden beben, Schritte sind
+  zu hören, beim Rennen staubt es, im Norden stiebt Schnee.
+
+**Warum so:** Die Wucht kommt von der Zeit (kurzes Anhalten), nicht von mehr
+Schaden; die Kampfwerte sind unverändert. Geprüft in `tests/spiel.test.mjs`
+(„Wucht im Kampf: …“): Schwungspur mit Punkten, Trefferstopp, Rutschen,
+Zeitlupe, Schritte – gegen Version 2 rot.
+
 ## Dateien
 
 - `index.html` – Oberfläche (Titel, Heldin-Erstellung, HUD, Dialoge, Menüs)
 - `js/main.js` – Spielschleife, Kamera, Eingabe, Kapitel, Speichern, `FASSUNG`
 - `js/world.js` – Gelände (Höhenfunktion), Dorf, Lager, Insel, Bäume, Kollisionen, Orte `PL`
-- `js/models.js` – Figuren aus Quadern (Mensch, Tiere, Huhn), Waffen, Schiff, Requisiten, `HERO_STAGE`
+- `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn), Waffen, Schiff, Requisiten, `HERO_STAGE`
 - `js/entities.js` – Heldin, Gegnertypen `ETYPES` mit KI, NPCs, Geschosse, Essen
 - `js/quests.js` – alle Kapitel, Aufgaben und Dialoge, NPCs je Kapitel
 - `js/touch.js` – Handy-Steuerung (Stick, Wischen, Knöpfe) und Hinweise in Handy-Sprache
-- `js/fx.js`, `js/audio.js` – Effekte und Klänge (alles erzeugt, keine Dateien)
+- `js/fx.js`, `js/audio.js` – Effekte (Funken, Schwungspuren, Trefferblitze, Druckwellen) und Klänge (alles erzeugt, keine Dateien)
 - `sw.js` – Service Worker: erst Netz, dann Vorrat
 - `vendor/` – Three.js 0.187.0 (MIT), `fonts/` – Cinzel und Alegreya Sans (OFL)
 
@@ -101,6 +137,18 @@ Ruhm, gefundene Runen, Statistik. Gespeichert wird nach jeder Aufgabe, beim
 Pausieren und alle 25 Sekunden. **Bei Änderungen muss ein alter Spielstand
 weiter laden** – Felder nur ergänzen, Aufgaben-Reihenfolge in einem Kapitel nur
 hinten erweitern, sonst springt Amy an die falsche Stelle.
+
+> Tobi, 17.12.2026: *„Okay wenn ich jetzt den link an Amy schicke: können wir
+> die app auf ihrem Handy immer weiter aktualisieren ohne dass ihr speicherstand
+> verloren geht?“*
+
+Ja: Updates lädt der Service Worker beim nächsten Öffnen mit Netz, der
+Spielstand liegt getrennt davon und bleibt. Verloren geht er nur, wenn Amy die
+Websitedaten löscht, privat surft, einen anderen Browser nimmt oder – auf dem
+iPhone – die Seite 7 Tage nicht öffnet, ohne dass sie auf dem Home-Bildschirm
+liegt. **Darum:** Link öffnen, „Zum Home-Bildschirm“. Seit Version 3 bittet das
+Spiel beim Start einer Saga zusätzlich um dauerhaften Speicher
+(`navigator.storage.persist()` in `askPersist`, `js/main.js`).
 
 ## Ändern und ausliefern
 
@@ -123,23 +171,46 @@ wenn es `link[rel=manifest]` gibt – im Repo ist das immer der Fall).
 Mit `?debug` in der Adresse hängt das Spiel `window.__saga` an (Schritte ohne
 Echtzeit rechnen, Figuren versetzen) – nur für Tests.
 
-## Offen (Stand 17.12.2026)
+## Fahrplan zum „richtigen Game“ (ab 17.12.2026)
 
 > Tobi, 17.12.2026: *„Okay jetzt haben wir ja ne Grundlage. Jetzt können wir
-> daraus ein richtiges game machen.“*
+> daraus ein richtiges game machen.“* – *„Schlag mir zuerst die größten
+> Verbesserungen vor (Grafik, Animationen, Kampf, Inhalt, Story, Handy) – als
+> Auswahl zum Anklicken – und leg erst los, wenn ich gewählt habe“*
 
-Weiter geht es in Claude Code mit diesem Repo. Was „richtiges Game“ heißt, ist
-noch nicht entschieden – zuerst Vorschläge zum Auswählen machen. Bekannt:
+Vorgeschlagen wurden 16 Punkte in vier Gruppen; **Tobi hat alle 16 gewählt.**
+Sie kommen nacheinander als eigene Versionen, damit Amy schnell etwas Neues
+sieht und ein Fehler nur eine Stelle betrifft. Erledigtes wird hier abgehakt
+und bekommt unten einen eigenen Abschnitt.
+
+| Version | Inhalt | Stand |
+|---|---|---|
+| 3 | Echte Animationen (Gelenke, weiche Übergänge, Zopf/Umhang), Wucht im Kampf (Trefferstopp, Wackeln, Funken, Zeitlupe) | erledigt |
+| 4 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 5 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 6 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
+| 7 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
+| 8 | Schönere Welt (Gras, Wasser, Wolken, Licht je Kapitel), Musik (erzeugt, offline) | offen |
+| 9 | Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
+| 10 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Fähigkeiten-Baum | offen |
+| 11 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier), Springen und Klettern | offen |
+| 12 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende), Nebenaufgaben + Reiten | offen |
+
+## Offen (Stand 17.12.2026)
+
+Bekannt:
 
 - Noch nie auf einem echten Handy oder Laptop gespielt, nur im Test-Browser
   ohne Grafikkarte. Bildrate auf echten Geräten unbekannt.
 - Balancing nur mit einer Test-Heldin geprüft, die stumpf zuschlägt (Bosse
   ab Kapitel 3 knapp, Hrafn und Riese ohne Ausweichen nicht zu schaffen).
-- Figuren sind Quader ohne echte Animationen; keine Musikdateien, Klänge
-  sind erzeugt.
+- Keine Musikdateien, Klänge sind erzeugt; Musik kommt in Version 8.
+- Die Bewegungen der Figuren (Version 3) sind nur auf Standbildern und im
+  Test-Browser angesehen, nicht im flüssigen Spiel auf einem Gerät.
 - Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
 
 - **1** (17.12.2026): erste Fassung, alle fünf Kapitel, installierbar und offline (nur als Artefakt ausgeliefert).
 - **2** (17.12.2026): Handy-Steuerung; erste Fassung in diesem Repo.
+- **3** (17.12.2026): Figuren mit Gelenken und echten Bewegungen, Wucht im Kampf, Bitte um dauerhaften Speicher.

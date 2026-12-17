@@ -5,7 +5,7 @@ import { Humanoid, Quad, Chicken, HERO_STAGE, buildHero, buildDummy } from './mo
 import { clamp, lerp, angDiff, ease } from './util.js';
 import { GEO } from './world.js';
 
-const V = new THREE.Vector3(), V2 = new THREE.Vector3();
+const V = new THREE.Vector3(), V2 = new THREE.Vector3(), T1 = new THREE.Vector3(), T2 = new THREE.Vector3(), LOOK = new THREE.Vector3(), D = new THREE.Vector3();
 const WHITE = new THREE.Color('#ffffff'), RED = new THREE.Color('#ff2a1a'), GOLD = new THREE.Color('#ffb52a');
 
 export const STATS = {
@@ -130,10 +130,15 @@ export class Player {
         if (a.t > hitAt - 0.12 && a.t < hitAt + 0.02) { V.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(a.type === 'heavy' ? 4 : 2.2); this.moveBy(V.x * dt, V.z * dt); }
         if (!a.hit && a.t >= hitAt) { a.hit = true; this.doHit(a); }
         if (!a.swung && a.t >= hitAt - 0.1) { a.swung = true; G.snd.swing(a.type === 'heavy'); }
+        // Schwungspur, solange die Klinge durch die Luft fährt
+        const k = a.t / a.dur, win = a.type === 'heavy' ? [0.44, 0.8] : a.combo === 3 ? [0.3, 0.72] : [0.28, 0.68];
+        if (k >= win[0] && k <= win[1] && !a.trail) a.trail = G.fx.trail(this.berserk > 0 ? '#ffb08a' : a.type === 'heavy' ? '#fff3c8' : '#ffffff', a.type === 'heavy' ? 0.2 : 0.15);
+        else if (a.trail && k > win[1]) a.trail.end();
       } else if (a.type === 'throw') {
         if (!a.hit && a.t >= a.dur * 0.5) { a.hit = true; this.throwAxe(inp); }
       }
       if (a.t >= a.dur) {
+        if (a.trail) a.trail.end();
         this.act = null;
         const b = this.buffer; this.buffer = null;
         if (b === 'light') this.startLight(mv, mlen, true);
@@ -155,15 +160,34 @@ export class Player {
     this.moveBy(this.vel.x * dt, this.vel.z * dt);
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
     this.syncModel();
+    // Kampfhaltung und Blick: nächster wacher Gegner, sonst eine nahe Person
+    let near = null, nd = 13;
+    for (const e of G.enemies) {
+      if (!e.alive || !e.alert || e.passive || e.noTarget) continue;
+      const d = Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z) - e.radius;
+      if (d < nd) { nd = d; near = e; }
+    }
+    let look = null;
+    if (near) look = LOOK.copy(near.pos).setY(near.pos.y + near.h * (near.cfg.quad ? 0.45 : near.cfg.giant ? 0.75 : 0.85));
+    else {
+      for (const id in G.npcs) { const n = G.npcs[id]; if (Math.hypot(n.pos.x - this.pos.x, n.pos.z - this.pos.z) < 4.5) { look = LOOK.copy(n.pos).setY(n.pos.y + n.h * 0.92); break; } }
+    }
     // Animation
     const a = this.act;
     this.model.update(dt, {
+      combat: !!near || G.time - this.lastCombat < 3, look,
       speed: this.speedNow,
       action: a && (a.type === 'light' ? 'light' + a.combo : a.type === 'heavy' ? 'heavy' : a.type === 'throw' ? 'throw' : a.type === 'lift' ? 'lift' : a.type === 'cheer' ? 'cheer' : null),
       at: a ? clamp(a.t / a.dur, 0, 1) : 0,
       roll: a && a.type === 'roll' ? clamp(a.t / a.dur, 0, 1) : 0,
       block: this.blockW, hurt: this.hurtT > 0 ? this.hurtT / 0.3 : 0,
     });
+    if (a && a.trail && a.trail.open && this.model.weaponEdge(T1, T2)) a.trail.add(T1, T2);
+    // Schritte: Staub beim Rennen, Schnee im Norden
+    if (this.model.stepped && this.speedNow > 1.2) {
+      G.snd.step && G.snd.step(this.speedNow > 6);
+      if (this.speedNow > 5.6) G.fx.dust(V.copy(this.pos).setY(this.pos.y + 0.05), 2, this.ch === 5 ? '#f2f7fa' : '#b9a888');
+    }
     if (this.berserk > 0) this.model.flash(RED, 0.25 + Math.sin(G.time * 10) * 0.1);
   }
   startLight(mv, mlen, chained = false) {
@@ -186,7 +210,6 @@ export class Player {
     const range = this.range * (heavy ? 1.15 : 1), cone = heavy ? 0.1 : 0.3;
     const fwd = V2.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     const c = V.copy(this.pos).addScaledVector(fwd, 0.15); c.y += this.h * 0.55;
-    G.fx.arc(c, this.yaw, range * 0.95, this.berserk > 0 ? '#ff8a5a' : '#ffffff', heavy || a.combo === 3, a.combo === 2 ? -1 : 1);
     let any = false;
     for (const e of G.enemies) {
       if (!e.alive || e.noHit) continue;
@@ -204,7 +227,19 @@ export class Player {
       if (d > 0.01 && (dx * fwd.x + dz * fwd.z) / d < cone && d > o.r + 0.3) continue;
       o.hit(this.dmg * mult, heavy); any = true;
     }
-    if (any) { this.lastCombat = G.time; if (heavy) { G.hitStop = 0.07; G.fx.shake = Math.max(G.fx.shake, 0.25); } }
+    if (any) {
+      this.lastCombat = G.time;
+      // Trefferstopp und Wackeln: je schwerer der Schlag, desto mehr Wucht
+      G.stop(heavy ? 0.1 : a.combo === 3 ? 0.07 : 0.05);
+      G.fx.shake = Math.max(G.fx.shake, heavy ? 0.34 : a.combo === 3 ? 0.22 : 0.13);
+      if (heavy || a.combo === 3) G.fx.kick = heavy ? 1 : 0.5;
+    }
+    // schwerer Schlag und Abschluss der Kombo lassen den Boden beben
+    if (heavy || a.combo === 3) {
+      const gx = this.pos.x + fwd.x * range * 0.6, gz = this.pos.z + fwd.z * range * 0.6, gy = heightAt(gx, gz);
+      G.fx.shock(gx, gy, gz, heavy ? range * 0.9 : range * 0.6, this.berserk > 0 ? '#ffb08a' : '#fff6dc', 0.35);
+      G.fx.dust(V.set(gx, gy + 0.1, gz), heavy ? 10 : 5, this.ch === 5 ? '#f2f7fa' : '#b9a888');
+    }
   }
   throwAxe(inp) {
     const G = this.G;
@@ -246,12 +281,20 @@ export class Player {
       if (facing > 0.2) {
         if (G.time - this.blockStart < 0.25 && from.stun) {
           from.stun(1.4); G.snd.clang(); G.fx.sparkle(V.copy(this.pos).setY(this.pos.y + this.h * 0.7), '#ffffff', 20);
+          V.set(this.pos.x + (dx / d) * this.radius * 1.6, this.pos.y + this.h * 0.7, this.pos.z + (dz / d) * this.radius * 1.6);
+          G.fx.impact(V, '#ffffff', 1.4 + this.h * 0.3); G.fx.sparks(V, '#fff2c0', 22, 8, D.set(dx / d, 0.3, dz / d));
+          G.stop(0.12); G.fx.shake = Math.max(G.fx.shake, 0.3); G.fx.kick = 0.7;
           G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h), 'Parade!', 'parry'); this.rage = Math.min(100, this.rage + 15);
           G.emit('parry'); return false;
         }
         const red = this.hasShield ? 0.85 : 0.5;
         this.stamina -= amount * (this.hasShield ? 0.6 : 1); this.stamDelay = 0.8;
-        if (this.stamina > 0) { dmg *= 1 - red; G.snd.clang(); G.fx.sparkle(V.copy(this.pos).setY(this.pos.y + this.h * 0.7), '#ffe9a0', 8); }
+        if (this.stamina > 0) {
+          dmg *= 1 - red; G.snd.clang();
+          V.set(this.pos.x + (dx / d) * this.radius * 1.5, this.pos.y + this.h * 0.65, this.pos.z + (dz / d) * this.radius * 1.5);
+          G.fx.impact(V, '#ffe9a0', 0.8 + this.h * 0.2); G.fx.sparks(V, '#ffe2a0', 12, 6, D.set(dx / d, 0.2, dz / d));
+          G.stop(0.04); G.fx.shake = Math.max(G.fx.shake, 0.12);
+        }
         else { this.stamina = 0; this.blockW = 0; G.ui.toast('Deckung durchbrochen!'); }
       }
     }
@@ -261,7 +304,8 @@ export class Player {
     G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h), '-' + dmg, 'hurt');
     G.ui.hurtFlash();
     this.model.flash(RED, 0.6); setTimeout(() => this.model && this.model.flash(RED, this.berserk > 0 ? 0.25 : 0), 110);
-    G.snd.hurt(); G.fx.shake = Math.max(G.fx.shake, 0.2);
+    G.snd.hurt(); G.fx.shake = Math.max(G.fx.shake, 0.18 + Math.min(0.5, dmg / this.maxHp * 2));
+    G.stop(0.04 + Math.min(0.06, dmg / this.maxHp * 0.3));
     if (o.knock && from) { const dx = this.pos.x - from.pos.x, dz = this.pos.z - from.pos.z, d = Math.hypot(dx, dz) || 1; this.vel.x += (dx / d) * o.knock; this.vel.z += (dz / d) * o.knock; }
     if (dmg > this.maxHp * 0.08 && (!this.act || this.act.type !== 'heavy')) { this.act = { type: 'hurt', t: 0, dur: 0.3 }; this.hurtT = 0.3; }
     if (this.hp <= 0) { this.hp = 0; this.dead = true; this.deadT = 0; G.onPlayerDeath(); }
@@ -328,16 +372,22 @@ export class Enemy {
   sync() { this.model.root.position.copy(this.pos); this.model.root.rotation.y = this.yaw; }
   stun(t) { if (this.cfg.giant) t *= 0.4; this.stunT = t; this.cancelAct(); this.G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h + 0.3), 'Benommen!', 'stun'); }
   clearRing() { if (this.windRing) { this.windRing.done = true; this.windRing = null; } }
-  cancelAct() { if (this.act) { this.act = null; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); } this.jump = 0; this.clearRing(); }
+  cancelAct() { if (this.act) { if (this.act.trail) this.act.trail.end(); this.act = null; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); } this.jump = 0; this.clearRing(); }
   damage(amount, from, o = {}) {
     const G = this.G, c = this.cfg;
     if (!this.alive) return;
     if (this.passive && this.type === 'chicken') return;
+    // Trefferpunkt: auf der Seite, von der der Schlag kommt
+    let hx = 0, hz = 0;
+    if (from && from.pos) { const dx = from.pos.x - this.pos.x, dz = from.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1; hx = dx / d; hz = dz / d; }
+    const hp = V2.set(this.pos.x + hx * this.radius * 0.8, this.pos.y + this.h * (c.quad ? 0.4 : c.giant ? 0.45 : 0.6), this.pos.z + hz * this.radius * 0.8).clone();
+    this.lastHit = { x: -hx, z: -hz, heavy: !!o.heavy, player: from === G.player || (from && from.owner === 'player') };
     // Blocken
     if (this.blocking > 0 && !o.heavy && from) {
       const dx = from.pos.x - this.pos.x, dz = from.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
       if ((dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d > 0.3) {
         G.snd.clang(); G.fx.sparkle(V.copy(this.pos).setY(this.pos.y + this.h * 0.6), '#ffffff', 8);
+        G.fx.impact(hp, '#ffffff', 1); G.fx.sparks(hp, '#fff2c0', 14, 7, D.set(hx, 0.3, hz));
         G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h), 'Geblockt', 'dodge');
         amount *= 0.25;
       }
@@ -346,7 +396,10 @@ export class Enemy {
     this.hp -= dmg;
     G.player.rage = Math.min(100, G.player.rage + dmg * 0.25 * (G.player.berserk > 0 ? 0 : 1));
     G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h * (c.quad ? 0.8 : 1)), String(dmg), o.heavy ? 'crit' : '');
-    G.fx.burst(V.copy(this.pos).setY(this.pos.y + this.h * 0.55), c.undead ? '#9ff3ff' : c.static ? '#d9c08a' : '#ffd8a0', o.heavy ? 14 : 8, 3, 0.08, 0.4, 2);
+    const col = c.undead ? '#9ff3ff' : c.static ? '#d9c08a' : '#ffd8a0';
+    G.fx.burst(hp, col, o.heavy ? 10 : 5, 3, 0.07, 0.35, 2);
+    G.fx.impact(hp, c.undead ? '#bff8ff' : '#fff4dc', (o.heavy ? 1.5 : 1.05) * (c.giant ? 2.2 : c.boss ? 1.3 : 1));
+    G.fx.sparks(hp, c.undead ? '#9ff3ff' : c.static ? '#e8d6a8' : '#ffe2a0', o.heavy ? 16 : 9, o.heavy ? 9 : 6, D.set(-hx, 0.25, -hz));
     G.snd.hit(o.heavy);
     this.flashT = 0.12; this.alert = true;
     if (!c.static && !c.boss) { this.hurtT = 0.25; if (o.heavy || Math.random() < 0.35) this.cancelAct(); }
@@ -364,6 +417,13 @@ export class Enemy {
     if (c.yields) { this.cancelAct(); this.hp = 1; this.alive = false; this.yielded = true; this.state = 'yield'; G.emit('kill', this); return; }
     if (c.runsAway) { this.cancelAct(); this.alive = false; this.state = 'runaway'; this.deadT = 0; if (this.ruhm > 0) G.addRuhm(this.ruhm, null, this.pos); G.emit('kill', this); return; }
     this.cancelAct(); this.alive = false; this.state = 'dead'; this.deadT = 0; this.model.flash(WHITE, 0);
+    // Wucht des letzten Schlags: der Körper rutscht noch ein Stück
+    if (!c.static) { const L = this.lastHit, k = c.boss ? 1.5 : L && L.heavy ? 7 : 4.5; if (L) { this.vel.x += L.x * k; this.vel.z += L.z * k; } }
+    if (c.boss) {
+      G.slowmo(1.7, 0.22); G.fx.kick = 1; G.fx.shake = Math.max(G.fx.shake, 0.5);
+      G.fx.impact(V.copy(this.pos).setY(this.pos.y + this.h * 0.6), '#fff4dc', c.giant ? 6 : 3);
+      G.fx.shock(this.pos.x, this.pos.y, this.pos.z, c.giant ? 14 : 6, '#fff6dc', 0.7);
+    } else if (this.lastHit && this.lastHit.player && !c.passive) G.stop(0.09);
     if (this.ruhm > 0) G.addRuhm(this.ruhm, null, this.pos);
     if (this.dropFood) G.spawnFood(this.pos.x, this.pos.z);
     G.stats.kills++;
@@ -385,7 +445,16 @@ export class Enemy {
     if (this.state === 'dead') {
       this.deadT += dt;
       if (c.static) { this.model.root.rotation.z = Math.min(1.45, this.model.root.rotation.z + dt * 5); this.model.root.position.y = this.pos.y + Math.sin(this.model.root.rotation.z) * 0.15; }
-      if (this.deadT > 2.5) { this.model.root.position.y -= dt * 0.6 * this.h; }
+      else {
+        if (this.vel.x * this.vel.x + this.vel.z * this.vel.z > 0.01) {
+          const nx = this.pos.x + this.vel.x * dt, nz = this.pos.z + this.vel.z * dt;
+          if (G.world.walkable(nx, nz)) { this.pos.x = nx; this.pos.z = nz; G.world.col.resolve(this.pos, this.radius * 0.6); }
+          this.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
+          this.pos.y = heightAt(this.pos.x, this.pos.z);
+        }
+        this.model.root.position.set(this.pos.x, this.pos.y, this.pos.z);
+      }
+      if (this.deadT > 2.5) { if (c.static) this.model.root.position.y -= dt * 0.6 * this.h; else this.model.root.position.y = this.pos.y - (this.deadT - 2.5) * 0.6 * this.h; }
       this.model.update(dt, { dead: Math.min(1, this.deadT * 1.6) });
       if (this.deadT > 4.5) this.remove = true;
       return;
@@ -458,10 +527,19 @@ export class Enemy {
     if (this.jump) { this.pos.y += this.jump; }
     if (!speed) speed = Math.hypot(this.vel.x, this.vel.z);
     if (this.act && !action) { action = this.act.anim; at = this.act.at || 0; }
-    const flash = this.flashT > 0 ? 0.85 : this.act && this.act.t < this.act.wind ? 0.35 + Math.sin(this.act.t * 25) * 0.25 : 0;
+    const flash = this.flashT > 0 ? 0.6 : this.act && this.act.t < this.act.wind ? 0.35 + Math.sin(this.act.t * 25) * 0.25 : 0;
     this.model.flash(this.flashT > 0 ? WHITE : RED, flash);
-    this.model.update(dt, { speed, action, at, hurt: this.hurtT > 0 ? this.hurtT / 0.25 : 0, block: this.blocking > 0 ? 1 : 0 });
+    const look = this.alert && !P.dead && dp < 25 ? LOOK.copy(P.pos).setY(P.pos.y + P.h * 0.85) : null;
+    this.model.update(dt, { speed, action, at, hurt: this.hurtT > 0 ? this.hurtT / 0.25 : 0, block: this.blocking > 0 ? 1 : 0, combat: this.alert, look });
     this.sync();
+    if (this.act && this.act.trail && this.act.trail.open && this.model.weaponEdge && this.model.weaponEdge(T1, T2)) this.act.trail.add(T1, T2);
+    // schwere Schritte
+    if (this.model.stepped && (c.giant || (c.boss && speed > 6))) {
+      const k = c.giant ? 0.28 : 0.1, fall = c.giant ? Math.max(0, 1 - dp / 40) : Math.max(0, 1 - dp / 20);
+      if (fall > 0) G.fx.shake = Math.max(G.fx.shake, k * fall);
+      if (c.giant) { G.snd.thud(); G.fx.dust(V.copy(this.pos).setY(this.pos.y + 0.2), 8, '#e8eef2'); }
+      else G.fx.dust(V.copy(this.pos).setY(this.pos.y + 0.1), 3);
+    }
   }
   reach() { return this.radius + (this.cfg.range || 1) + (this.model.reach || 0) * this.h * 0.8 + 0.2; }
   chooseAttack(dp, reach) {
@@ -502,10 +580,10 @@ export class Enemy {
         a.hit = true;
         const fwdx = Math.sin(this.yaw), fwdz = Math.cos(this.yaw);
         this.vel.x += fwdx * 3; this.vel.z += fwdz * 3;
-        if (!c.quad) G.fx.arc(V.set(this.pos.x + fwdx * 0.15, this.pos.y + this.h * 0.55, this.pos.z + fwdz * 0.15), this.yaw, this.reach() * 0.9, '#ffb0a0', a.anim === 'light3');
         G.snd.swing(false);
         if (dp - P.radius < this.reach() + 0.25 && (dxp * fwdx + dzp * fwdz) / (dp || 1) > 0.2) P.damage(c.dmg * (0.9 + Math.random() * 0.2), this, { knock: 3 });
       }
+      if (!c.quad) { if (a.at >= 0.38 && a.at <= 0.74 && !a.trail) a.trail = G.fx.trail('#ffb4a4', 0.15); else if (a.trail && a.at > 0.74) a.trail.end(); }
       if (a.t >= T) { this.endAttack(c.cd * (0.7 + Math.random() * 0.6)); if (c.combo && ++this.comboN % 3 !== 0) this.cd = 0.15; }
       return { action: a.anim, at: a.at };
     }
@@ -523,7 +601,7 @@ export class Enemy {
       if (!a.hit) {
         a.hit = true; this.clearRing(); G.snd.thud(); G.fx.shake = 0.5;
         const cx = this.pos.x + Math.sin(this.yaw) * 1.6, cz = this.pos.z + Math.cos(this.yaw) * 1.6;
-        G.fx.dust(V.set(cx, this.pos.y + 0.2, cz), 24);
+        G.fx.dust(V.set(cx, this.pos.y + 0.2, cz), 24); G.fx.shock(cx, this.pos.y, cz, 3.8, '#ffe0c0', 0.45);
         if (Math.hypot(P.pos.x - cx, P.pos.z - cz) < 3.6 + P.radius) P.damage(c.dmg * 1.5, this, { knock: 7, aoe: true });
       }
       if (a.t >= T) this.endAttack(c.cd * 1.2);
@@ -536,7 +614,7 @@ export class Enemy {
       this.jump = Math.sin(k * Math.PI) * 3.5;
       if (k >= 1 && !a.hit) {
         a.hit = true; this.jump = 0; this.clearRing(); G.snd.thud(); G.fx.shake = 0.6;
-        G.fx.dust(V.set(a.tx, heightAt(a.tx, a.tz) + 0.2, a.tz), 30);
+        G.fx.dust(V.set(a.tx, heightAt(a.tx, a.tz) + 0.2, a.tz), 30); G.fx.shock(a.tx, heightAt(a.tx, a.tz), a.tz, 3.4, '#ffe0c0', 0.45);
         if (Math.hypot(P.pos.x - a.tx, P.pos.z - a.tz) < 3.2 + P.radius) P.damage(c.dmg * 1.3, this, { knock: 8, aoe: true });
       }
       if (k >= 1 && a.t > T + 0.4) { this.jump = 0; this.endAttack(c.cd * 1.3); }
@@ -546,10 +624,10 @@ export class Enemy {
       if (a.t < a.wind) { this.vel.multiplyScalar(0.8); return { action: 'spin', at: (a.t / a.wind) * 0.4 }; }
       if (!a.hit) {
         a.hit = true; this.clearRing(); G.snd.swing(true);
-        G.fx.arc(V.set(this.pos.x, this.pos.y + this.h * 0.5, this.pos.z), this.yaw, 4, '#ff8a7a', false);
-        G.fx.arc(V.set(this.pos.x, this.pos.y + this.h * 0.5, this.pos.z), this.yaw + Math.PI, 4, '#ff8a7a', false);
+        G.fx.shock(this.pos.x, this.pos.y, this.pos.z, 4.2, '#ff9a8a', 0.4);
         if (dp < 4 + P.radius) P.damage(c.dmg * 1.2, this, { knock: 7, aoe: true });
       }
+      if (!a.trail) a.trail = G.fx.trail('#ff9a8a', 0.22);
       if (a.t >= T) this.endAttack(c.cd);
       return { action: 'spin', at: 0.4 + ((a.t - a.wind) / a.dur) * 0.6 };
     }
@@ -558,7 +636,7 @@ export class Enemy {
       if (!a.hit) {
         a.hit = true; this.clearRing(); G.snd.thud(); G.fx.shake = 0.8;
         const cx = a.kind === 'stomp' ? this.pos.x : a.cx, cz = a.kind === 'stomp' ? this.pos.z : a.cz, r = a.kind === 'stomp' ? 7.5 : 6;
-        G.fx.dust(V.set(cx, heightAt(cx, cz) + 0.3, cz), 40, '#dfe8f0');
+        G.fx.dust(V.set(cx, heightAt(cx, cz) + 0.3, cz), 40, '#dfe8f0'); G.fx.shock(cx, heightAt(cx, cz), cz, r, '#eaf4ff', 0.55);
         if (Math.hypot(P.pos.x - cx, P.pos.z - cz) < r + P.radius) P.damage(c.dmg * (a.kind === 'stomp' ? 1 : 0.9), this, { knock: 10, aoe: true });
       }
       if (a.t >= T) this.endAttack(c.cd * (this.phase2 ? 0.7 : 1));
@@ -593,7 +671,7 @@ export class Enemy {
     this.endAttack(1);
     return { action: null, at: 0 };
   }
-  endAttack(cd) { this.act = null; this.cd = cd; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); this.clearRing(); }
+  endAttack(cd) { if (this.act && this.act.trail) this.act.trail.end(); this.act = null; this.cd = cd; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); this.clearRing(); }
   updateRanged(dt, dp, dxp, dzp) {
     const G = this.G, c = this.cfg, P = G.player;
     this.faceTo(P.pos.x, P.pos.z, dt, 6);
@@ -658,7 +736,7 @@ export class NPC {
     this.yaw += angDiff(this.yaw, ty) * Math.min(1, dt * 3);
     if (this.action) { this.at += dt / (this.actDur || 1.2); if (this.at >= 1) { this.action = this.loop ? this.action : null; this.at = 0; } }
     if (this.talkT > 0) { this.talkT -= dt; if (!this.action) { this.action = 'talk'; this.at = 0; this.actDur = 1.2; } }
-    this.model.update(dt, { speed: 0, action: this.action, at: this.at });
+    this.model.update(dt, { speed: 0, action: this.action, at: this.at, look: d < 6 && P.model ? LOOK.copy(P.pos).setY(P.pos.y + P.h * 0.9) : null });
     this.sync();
   }
   play(a, dur = 1.2, loop = false) { this.action = a; this.at = 0; this.actDur = dur; this.loop = loop; }
@@ -701,7 +779,7 @@ export class Projectile {
         if (!e.alive || e.noHit) continue;
         const cy = e.pos.y + e.h * (e.cfg.quad ? 0.4 : 0.55);
         if (Math.hypot(e.pos.x - this.pos.x, e.pos.z - this.pos.z) < e.radius + 0.35 && Math.abs(cy - this.pos.y) < e.h * 0.6 + 0.3) {
-          e.damage(o.dmg, { pos: this.pos.clone().sub(this.vel.clone().setY(0).normalize()) }, { knock: 2.5 }); return this.kill();
+          e.damage(o.dmg, { pos: this.pos.clone().sub(this.vel.clone().setY(0).normalize()), owner: 'player' }, { knock: 2.5 }); G.stop(0.05); G.fx.shake = Math.max(G.fx.shake, 0.15); return this.kill();
         }
       }
       for (const t of G.targets) { if (t.alive && t.test(this.pos)) { t.onHit(); G.snd.wood(); return this.kill(); } }

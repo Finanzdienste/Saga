@@ -11,7 +11,7 @@ import { initTouch, touchText } from './touch.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 2;
+export const FASSUNG = 3;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
@@ -30,7 +30,12 @@ const step = (p, t) => new Promise((r) => { loadBar.style.width = p + '%'; if (t
 let renderer, scene, camera, world, fx, sun, hemi;
 const G = {
   enemies: [], npcs: {}, projectiles: [], foods: [], interacts: [], breakables: [], targets: [], props: {}, timers: [],
-  time: 0, hitStop: 0, lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
+  time: 0, hitStop: 0, slowT: 0, slowK: 1,
+  // Zeitlupe, z. B. beim letzten Schlag gegen einen Boss
+  slowmo(dur, k) { this.slowT = dur; this.slowK = k; },
+  // Trefferstopp: das Spiel hält kurz an, damit der Schlag Gewicht hat
+  stop(t) { this.hitStop = Math.max(this.hitStop, t); },
+  lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
   ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, name: 'Amy', look: { hair: 'blond', skin: '#eac0a0' }, runes: [], done: false, onIsland: false,
 };
 G.snd = new Sound();
@@ -240,7 +245,7 @@ function showCard(ch, skipText, mid, end) {
 
 // ---------------- Kapitel & Aufgaben ----------------
 function clearWorld() {
-  for (const e of G.enemies) e.dispose(); G.enemies = []; G.attackTokens = 0;
+  for (const e of G.enemies) e.dispose(); G.enemies = []; G.attackTokens = 0; G.hitStop = 0; G.slowT = 0;
   for (const p of G.projectiles) p.kill(); G.projectiles = [];
   for (const f of G.foods) f.kill(); G.foods = [];
   for (const id of Object.keys(G.props)) G.removeProp(id);
@@ -364,7 +369,7 @@ function revive() {
     e.act = null; e.clearRing(); e.jump = 0;
     if (e.isBoss && e.alive) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.35); e.pos.copy(e.home); e.alert = false; }
   }
-  G.attackTokens = 0;
+  G.attackTokens = 0; G.hitStop = 0; G.slowT = 0;
   G.clearTag('hilfe');
   updateLock(); grabMouse();
 }
@@ -403,6 +408,9 @@ function freeRoam() {
 // ---------------- Speichern ----------------
 let memSave = null;
 function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done }; }
+// Browser um dauerhaften Speicher bitten, damit der Spielstand nicht weggeräumt wird
+let persistAsked = false;
+function askPersist() { if (persistAsked) return; persistAsked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {} }
 function save() { memSave = saveData(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(memSave)); } catch (e) {} }
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); if (s) return JSON.parse(s); } catch (e) {} return memSave; }
 try { window.claude?.hot?.snapshot(() => (state === 'play' || state === 'pause' ? { save: saveData() } : { save: loadSave() })); } catch (e) {}
@@ -491,13 +499,13 @@ function showTitle() {
 function bindUI() {
   $('#bNew').onclick = () => { G.snd.init(); openCreate(); };
   $('#bNew2').onclick = () => { $('#end').classList.remove('on'); openCreate(); };
-  $('#bCont').onclick = () => { G.snd.init(); continueGame(); };
+  $('#bCont').onclick = () => { G.snd.init(); askPersist(); continueGame(); };
   $('#bHelp').onclick = () => { $('#help').classList.add('on'); };
   $('#bInstall').onclick = async () => { if (!installEvt) return; const e = installEvt; installEvt = null; try { e.prompt(); await e.userChoice; } catch (err) {} $('#bInstall').style.display = 'none'; };
   $('#bHelp2').onclick = () => { $('#help').classList.add('on'); };
   $('#bHelpOk').onclick = () => { $('#help').classList.remove('on'); };
   $('#bBack').onclick = () => { $('#create').classList.remove('on'); showTitle(); };
-  $('#bStart').onclick = () => { G.snd.init(); newGame(); };
+  $('#bStart').onclick = () => { G.snd.init(); askPersist(); newGame(); };
   $('#bResume').onclick = () => resume();
   $('#bTitle').onclick = () => { save(); $('#pause').classList.remove('on'); clearWorld(); setupChapter(1, 0); G.q = null; showTitle(); };
   $('#bRevive').onclick = () => revive();
@@ -587,9 +595,21 @@ function updateCamera(dt) {
   camPos.set(lerp(camPos.x, x, k), lerp(camPos.y, y, k), lerp(camPos.z, z, k));
   camLook.copy(tgt);
   camera.position.copy(camPos);
-  if (fx.shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake));
+  // Wackeln: weiche Schwingung statt Zittern, mit leichtem Kippen
+  shakeT += dt;
+  const sh = Math.min(1.2, fx.shake);
+  if (sh > 0.001) {
+    const t = shakeT, a = sh * sh * 0.9 + sh * 0.15;
+    const ox = (Math.sin(t * 43) + Math.sin(t * 27.3 + 1.7) * 0.6) * a * 0.32, oy = (Math.sin(t * 37.1 + 0.4) + Math.sin(t * 23.9 + 2.2) * 0.6) * a * 0.28;
+    camera.position.x += Math.cos(camYaw) * ox; camera.position.z -= Math.sin(camYaw) * ox; camera.position.y += oy;
+  }
   camera.lookAt(camLook);
+  if (sh > 0.001) camera.rotateZ(Math.sin(shakeT * 31.7) * sh * sh * 0.05);
+  // Sichtfeld: kurzer Ruck bei schweren Treffern, enger in der Zeitlupe
+  const fov = 60 - fx.kick * 5 - (G.slowT > 0 ? 9 * Math.min(1, G.slowT * 2) : 0);
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 18)); camera.updateProjectionMatrix(); }
 }
+let shakeT = 0;
 function titleCamera(dt, t) {
   if (state === 'create') {
     const P = G.player;
@@ -710,7 +730,9 @@ function tick(dt, t, render) {
 function updateGame(dt) {
   G.time += dt; G.stats.time += dt;
   let gdt = dt;
-  if (G.hitStop > 0) { G.hitStop -= dt; gdt = dt * 0.08; }
+  if (G.hitStop > 0) { G.hitStop -= dt; gdt = dt * 0.06; }
+  else if (G.slowT > 0) { G.slowT -= dt; gdt = dt * lerp(G.slowK, 1, clamp(1 - G.slowT / 0.4, 0, 1)); }
+  fx.ts = gdt / Math.max(1e-6, dt);
   for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
   // Dialog / Minispiel
   if (dlg.cur) {
