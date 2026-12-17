@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Saga der Schildmaid</title>
+<meta name="claude:search" content="Ein 3D-Wikinger-Rollenspiel im Browser in Low-Poly-Optik, gespielt aus der Schulterperspektive mit Tastatur und Maus. Man begleitet eine Kriegerin von ihrer Kindheit bis zur Legende, kämpft gegen Wölfe, Räuber, Draugar und einen Frostriesen und wächst mit jeder Heldentat. Action-RPG ähnlich wie Assassin's Creed, mit Kapiteln, Dialogen, Bosskämpfen und Speicherstand.">
+<meta name="theme-color" content="#0d151c">
+<meta name="robots" content="noindex">
+<!-- Ohne diese Angaben behandelt iOS die Seite auf dem Home-Bildschirm wie ein Lesezeichen. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Saga">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<!-- Schriften liegen im Repo, damit die App auch ohne Netz gleich aussieht -->
+<style>
+@font-face{font-family:'Cinzel';font-style:normal;font-weight:400 900;font-display:swap;src:url(fonts/cinzel.woff2) format('woff2')}
+@font-face{font-family:'Alegreya Sans';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/alegreya-sans-400.woff2) format('woff2')}
+@font-face{font-family:'Alegreya Sans';font-style:normal;font-weight:500;font-display:swap;src:url(fonts/alegreya-sans-500.woff2) format('woff2')}
+@font-face{font-family:'Alegreya Sans';font-style:normal;font-weight:700;font-display:swap;src:url(fonts/alegreya-sans-700.woff2) format('woff2')}
+@font-face{font-family:'Alegreya Sans';font-style:normal;font-weight:800;font-display:swap;src:url(fonts/alegreya-sans-800.woff2) format('woff2')}
+</style>
+<style>
+:root{color-scheme:dark;--ink:#f1e8d2;--dim:#b9ad93;--gold:#e2b04a;--red:#c8442e;--deep:#0d151c;--panel:rgba(12,18,24,.78);--line:rgba(226,176,74,.35)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font:16px/1.45 'Alegreya Sans',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+h1,h2,h3,.cz{font-family:'Cinzel',Georgia,serif;font-weight:800;letter-spacing:.02em;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.ov{position:fixed;inset:0;display:none;z-index:20}
+.ov.on{display:flex}
+.btn{display:block;width:100%;min-height:48px;padding:10px 18px;margin:8px 0;border:1px solid var(--line);background:rgba(20,28,36,.85);color:var(--ink);border-radius:6px;font-size:18px;font-weight:700;text-align:left;transition:background .15s,border-color .15s,transform .15s}
+.btn:hover,.btn:focus-visible{background:#2a1c14;border-color:var(--gold);outline:none;transform:translateX(4px)}
+.btn.main{background:var(--red);border-color:#e86a4f;color:#fff}
+.btn.main:hover{background:#d9553d}
+.btn small{display:block;font-weight:500;font-size:14px;color:var(--dim)}
+.btn.main small{color:#ffe4d8}
+</style>
+
+<canvas id="c"></canvas>
+
+<!-- Ladeanzeige -->
+<style>
+#load{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 40%,#1d2b36,#0b1117)}
+#load h1{font-size:clamp(32px,5vw,52px);color:var(--ink)}
+#load p{color:var(--dim);margin:0}
+#loadbar{width:min(320px,70vw);height:6px;background:#22303b;border-radius:3px;overflow:hidden}
+#loadbar i{display:block;height:100%;width:5%;background:var(--gold);transition:width .3s}
+#load .notausgang{opacity:0;animation:spaet 0s 15s forwards;font-size:14px}#load .notausgang a{color:var(--gold)}
+@keyframes spaet{to{opacity:1}}
+</style>
+<div id="load"><h1>Saga der Schildmaid</h1><div id="loadbar"><i></i></div><p id="loadtxt">Die Welt wird erschaffen …</p><p class="notausgang">Lädt nicht? <a href="">Neu laden</a></p><noscript><p>Dieses Spiel braucht JavaScript.</p></noscript></div>
+
+<!-- Titel -->
+<style>
+#title{align-items:center;background:linear-gradient(90deg,rgba(8,12,16,.92) 0%,rgba(8,12,16,.7) 38%,rgba(8,12,16,0) 70%)}
+#title .box{width:min(440px,92vw);margin-left:clamp(16px,7vw,110px)}
+#title h1{font-size:clamp(38px,6vw,64px);line-height:1.02;color:var(--ink);text-shadow:0 3px 18px rgba(0,0,0,.6)}
+#title h1 span{display:block;color:var(--gold);font-size:.42em;letter-spacing:.12em;margin-bottom:6px}
+#title p.lead{color:var(--dim);font-size:18px;margin:14px 0 22px}
+#title .foot{margin-top:18px;font-size:13px;color:#8d8471}
+#title .box{max-height:100%;overflow-y:auto;padding:10px 0}
+@media (max-height:520px){#title h1{font-size:32px}#title p.lead{font-size:15px;margin:6px 0 10px}#title .btn{min-height:44px;padding:7px 14px;font-size:16px;margin:6px 0}#title .foot{margin-top:8px}}
+</style>
+<div id="title" class="ov">
+  <div class="box">
+    <h1><span>Ein Wikinger-Abenteuer</span>Saga der Schild&shy;maid</h1>
+    <p class="lead">Vom kleinen Mädchen mit dem Holzschwert zur zwei Meter großen Legende des Nordens.</p>
+    <button class="btn main" id="bNew">Neue Saga beginnen</button>
+    <button class="btn" id="bCont" style="display:none">Fortsetzen<small id="contInfo"></small></button>
+    <button class="btn" id="bHelp">Steuerung</button>
+    <button class="btn" id="bInstall" style="display:none">Als App installieren<small>Eigenes Fenster, Symbol auf dem Desktop, läuft auch ohne Internet</small></button>
+    <div class="foot"><span class="keyb">Am besten mit Tastatur und Maus</span><span class="touchonly">Am Handy im Querformat spielen</span> · Ton an · ca. 1 Stunde Spielzeit<br><span id="fassung">Version 1</span> · Spielstand bleibt bei Updates erhalten</div>
+  </div>
+</div>
+
+<!-- Charaktererstellung -->
+<style>
+#create{align-items:flex-end;justify-content:flex-start;padding:clamp(14px,4vw,48px);background:linear-gradient(90deg,rgba(8,12,16,.92),rgba(8,12,16,.55) 45%,rgba(8,12,16,0) 70%)}
+#create .box{width:min(460px,94vw);max-height:100%;overflow:auto}
+#create h2{font-size:30px;margin-bottom:4px}
+#create p{color:var(--dim);margin:0 0 16px}
+#create label{display:block;font-weight:700;margin:14px 0 6px;color:var(--gold)}
+#nameIn{width:100%;font:inherit;font-size:20px;padding:10px 14px;border-radius:6px;border:1px solid var(--line);background:#121a21;color:var(--ink)}
+#nameIn:focus{outline:2px solid var(--gold)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{border:1px solid var(--line);background:#1a232b;border-radius:20px;padding:8px 14px;font-size:15px;min-height:40px}
+.chip:hover,.chip:focus-visible{border-color:var(--gold);outline:none;background:#2a1c14}
+.sw{display:flex;gap:10px;flex-wrap:wrap}
+.sw button{width:44px;height:44px;border-radius:50%;border:3px solid transparent;box-shadow:0 0 0 1px #000 inset}
+.sw button.sel{border-color:var(--gold)}
+</style>
+<div id="create" class="ov">
+  <div class="box">
+    <h2>Wer ist deine Heldin?</h2>
+    <p>Jede Saga braucht einen Namen, den man an den Feuern singen kann.</p>
+    <label for="nameIn">Name</label>
+    <input id="nameIn" maxlength="24" placeholder="Name der Heldin" autocomplete="off" spellcheck="false">
+    <div class="chips" id="sugg"></div>
+    <label>Haarfarbe</label>
+    <div class="sw" id="hairSw"></div>
+    <label>Hautton</label>
+    <div class="sw" id="skinSw"></div>
+    <button class="btn main" id="bStart" style="margin-top:22px">Die Saga beginnt<small>Kapitel 1 · Kindheit</small></button>
+    <button class="btn" id="bBack">Zurück</button>
+  </div>
+</div>
+
+<!-- HUD -->
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10;display:none}
+#hud.on{display:block}
+#stat{position:absolute;left:18px;top:16px;width:min(300px,40vw)}
+#stat .nm{font-family:'Cinzel',serif;font-weight:800;font-size:22px;text-shadow:0 2px 6px #000}
+#stat .sub{font-size:15px;color:var(--ink);opacity:.9;text-shadow:0 1px 4px #000;margin-bottom:6px}
+.bar{height:12px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);border-radius:3px;margin:5px 0;overflow:hidden;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:100%;transition:width .12s}
+#hpB i{background:linear-gradient(#e2543c,#a8301e)}
+#stB{height:7px}#stB i{background:linear-gradient(#e8d77a,#b49a32)}
+#raB{height:7px;display:none}#raB i{background:linear-gradient(#ff8a3a,#c8442e)}
+#raB.full{box-shadow:0 0 12px #ff6a2a;border-color:#ff8a3a}
+#ruhm{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font-weight:800;color:var(--gold);text-shadow:0 1px 4px #000}
+#ruhm b{display:inline-block;width:12px;height:12px;transform:rotate(45deg);background:var(--gold);box-shadow:0 0 8px #e2b04a}
+#quest{position:absolute;right:18px;top:16px;width:min(340px,40vw);text-align:right;text-shadow:0 1px 5px #000}
+#quest .ch{font-size:13px;color:var(--gold);letter-spacing:.06em}
+#quest .qt{font-family:'Cinzel',serif;font-weight:800;font-size:19px;margin:2px 0}
+#quest .ob{font-size:16px;color:var(--ink)}
+#quest .ob::before{content:"◆ ";color:var(--gold)}
+#compass{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:min(420px,46vw);height:30px;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.35);-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
+#compass span{position:absolute;top:4px;transform:translateX(-50%);font-weight:800;font-size:14px;text-shadow:0 1px 3px #000}
+#compass .mk{color:var(--gold);font-size:18px;top:2px}
+#compass .tick{width:1px;height:6px;background:rgba(255,255,255,.5);top:22px}
+#mdist{position:absolute;left:50%;top:46px;transform:translateX(-50%);font-size:13px;color:var(--gold);text-shadow:0 1px 3px #000}
+#prompt{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:8px 16px;border-radius:6px;font-weight:700;display:none;white-space:nowrap}
+#prompt kbd{display:inline-block;min-width:26px;padding:1px 7px;margin-right:8px;border-radius:4px;background:var(--gold);color:#1a1208;font-family:inherit;font-weight:800;text-align:center}
+#toasts{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;width:90%}
+.toast{background:var(--panel);border-left:3px solid var(--gold);padding:7px 16px;border-radius:4px;font-weight:700;animation:tIn .25s ease-out;text-align:center}
+.toast.big{font-family:'Cinzel',serif;font-size:26px;border:0;background:none;color:var(--gold);text-shadow:0 2px 12px #000}
+.toast.ruhm{color:var(--gold)}
+@keyframes tIn{from{opacity:0;transform:translateY(-8px)}}
+#hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(12,18,24,.85);border:1px solid var(--line);padding:9px 18px;border-radius:6px;font-size:15px;display:none;max-width:92vw;text-align:center}
+#boss{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);width:min(620px,80vw);display:none;text-align:center}
+#boss .bn{font-family:'Cinzel',serif;font-weight:800;font-size:20px;text-shadow:0 2px 8px #000;margin-bottom:4px}
+#boss .bar{height:14px}
+#boss .bar i{background:linear-gradient(#c8442e,#7a1d12)}
+#hurt{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 55%,rgba(200,20,10,.55));opacity:0;transition:opacity .35s}
+#rageV{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(255,90,30,.35));opacity:0;transition:opacity .4s}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,255,255,.7);box-shadow:0 0 0 2px rgba(0,0,0,.35);display:none}
+.num{position:fixed;left:0;top:0;font-weight:800;font-size:22px;color:#fff;text-shadow:0 2px 0 #000,0 0 6px #000;pointer-events:none;z-index:11;white-space:nowrap}
+.num.crit{color:#ffd34d;font-size:28px}.num.hurt{color:#ff5a46}.num.heal{color:#7dff8a}.num.dodge,.num.parry,.num.stun{color:#bfe6ff;font-size:18px}.num.parry{color:#fff;font-size:24px}.num.ruhm{color:#ffd34d;font-size:20px}
+#mark{position:fixed;left:0;top:0;pointer-events:none;z-index:9;display:none;color:var(--gold);font-weight:800;text-shadow:0 1px 3px #000;font-size:13px;text-align:center}
+#mark b{display:block;width:14px;height:14px;margin:0 auto 2px;transform:rotate(45deg);background:var(--gold);box-shadow:0 0 10px var(--gold);border:2px solid #fff3c4}
+</style>
+<div id="hud">
+  <div id="hurt"></div><div id="rageV"></div>
+  <div id="stat">
+    <div class="nm" id="hName">—</div>
+    <div class="sub" id="hSub">Alter 6 · 1,10 m</div>
+    <div class="bar" id="hpB"><i></i></div>
+    <div class="bar" id="stB"><i></i></div>
+    <div class="bar" id="raB"><i></i></div>
+    <div id="ruhm"><b></b><span id="ruhmN">0</span> Ruhm</div>
+  </div>
+  <div id="compass"></div><div id="mdist"></div>
+  <div id="quest"><div class="ch" id="qCh"></div><div class="qt" id="qT"></div><div class="ob" id="qO"></div></div>
+  <div id="toasts"></div>
+  <div id="prompt"><kbd>E</kbd><span id="promptT"></span></div>
+  <div id="boss"><div class="bn" id="bossN"></div><div class="bar"><i id="bossB"></i></div></div>
+  <div id="hint"></div>
+  <div id="cross"></div>
+</div>
+<div id="mark"><b></b><span id="markD"></span></div>
+
+<!-- Handy-Steuerung -->
+<style>
+#tLayer{position:fixed;inset:0;z-index:12;display:none;touch-action:none}
+body.touch.playing #tLayer{display:block}
+#tStick{position:fixed;left:0;top:0;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(0,0,0,.2);display:none;pointer-events:none;z-index:13}
+#tKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(241,232,210,.6);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#tBtns{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));width:232px;height:212px;z-index:14;display:none;touch-action:none}
+body.touch.playing #tBtns{display:block}
+body.locked #tBtns,body.locked #tUse{display:none!important}
+.tb{position:absolute;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(12,18,24,.55);color:#f1e8d2;font:800 13px 'Alegreya Sans',sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.05;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:0}
+.tb.down{background:rgba(226,176,74,.6);color:#1a1208}
+#tAtk{width:88px;height:88px;right:0;bottom:0;background:rgba(200,68,46,.65);font-size:16px}
+#tHvy{width:62px;height:62px;right:98px;bottom:2px}
+#tRoll{width:62px;height:62px;right:6px;bottom:100px}
+#tBlk{width:62px;height:62px;right:80px;bottom:76px}
+#tAxe{width:52px;height:52px;right:166px;bottom:74px;display:none}
+#tRage{width:52px;height:52px;right:112px;bottom:146px;display:none}
+#tRage.full{background:rgba(255,106,42,.7);box-shadow:0 0 14px #ff6a2a}
+#tUse{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:14;display:none;border-radius:26px;width:auto;min-width:150px;height:52px;padding:0 20px;background:rgba(226,176,74,.85);color:#1a1208;border-color:#fff3c4;font-size:16px;white-space:nowrap}
+#tPause{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:44px;height:44px;border-radius:8px;z-index:15;display:none;font-size:18px}
+body.touch.playing #tPause{display:flex}
+#tRot{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:11;background:rgba(12,18,24,.85);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:14px;display:none;pointer-events:none;white-space:nowrap}
+@media (orientation:portrait){body.touch.playing #tRot{display:block}}
+body.touch #prompt,body.touch #cross{display:none!important}
+body.touch #quest{top:62px}
+body.touch #hint{bottom:auto;top:96px;font-size:14px}
+body.touch #boss{bottom:auto;top:58px}
+body.touch .keyb{display:none}
+body:not(.touch) .touchonly{display:none}
+@media (max-height:520px),(max-width:700px){
+#stat{left:12px;top:10px;width:min(200px,36vw)}#stat .nm{font-size:17px}#stat .sub{font-size:13px;margin-bottom:3px}.bar{height:9px;margin:4px 0}#stB,#raB{height:6px}#ruhm{font-size:14px}
+#quest{right:12px;width:min(300px,42vw)}#quest .qt{font-size:15px}#quest .ob{font-size:13px}#quest .ch{font-size:11px}
+#compass{width:min(300px,34vw);top:10px;height:26px}#compass span{font-size:12px}#mdist{top:38px}
+#dlg{bottom:8px;padding:8px 14px 6px;width:min(640px,86vw)}#dlg .txt{font-size:15px;min-height:0}#dlg .who{font-size:14px;margin-bottom:2px}#dlg .nx{font-size:12px;margin-top:2px}
+.toast{font-size:14px;padding:5px 12px}.toast.big{font-size:20px}
+#boss{width:min(460px,60vw)}#boss .bn{font-size:15px}
+.num{font-size:17px}.num.crit{font-size:21px}
+}
+</style>
+<div id="tLayer"></div>
+<div id="tStick"><div id="tKnob"></div></div>
+<div id="tBtns">
+  <button class="tb" id="tAtk">Schlag</button>
+  <button class="tb" id="tHvy">Schwer</button>
+  <button class="tb" id="tRoll">Rolle</button>
+  <button class="tb" id="tBlk">Block</button>
+  <button class="tb" id="tAxe">Axt</button>
+  <button class="tb" id="tRage">Wut</button>
+</div>
+<button class="tb" id="tUse">Reden</button>
+<button class="tb" id="tPause" aria-label="Pause">II</button>
+<div id="tRot">Tipp: Handy quer halten</div>
+
+<!-- Dialog -->
+<style>
+#dlg{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);width:min(760px,94vw);background:rgba(10,15,20,.9);border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:6px;padding:16px 22px 14px;z-index:30;display:none;cursor:pointer}
+#dlg .who{font-family:'Cinzel',serif;font-weight:800;color:var(--gold);font-size:18px;margin-bottom:4px}
+#dlg .txt{font-size:19px;line-height:1.45;min-height:2.9em}
+#dlg .nx{text-align:right;font-size:13px;color:var(--dim);margin-top:6px}
+#dlg.narr .who{display:none}
+#dlg.narr .txt{font-style:italic;color:#e6dcc4}
+</style>
+<div id="dlg"><div class="who" id="dWho"></div><div class="txt" id="dTxt"></div><div class="nx"><span class="keyb">E, Leertaste oder Klick ▸</span><span class="touchonly">Tippen ▸</span></div></div>
+
+<!-- Kapitelkarte -->
+<style>
+#card{align-items:center;justify-content:center;flex-direction:column;background:#07090b;text-align:center;z-index:40;opacity:0;transition:opacity .8s}
+#card.vis{opacity:1}
+#card .skip{font-style:italic;color:var(--dim);font-size:22px;margin-bottom:18px}
+#card .num2{color:var(--gold);letter-spacing:.2em;font-size:15px;font-weight:700}
+#card h2{font-size:clamp(34px,6vw,60px);margin:6px 0}
+#card .sub2{color:var(--dim);font-size:19px}
+#card .age{margin-top:26px;font-size:18px}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:35;transition:opacity .7s;display:flex;align-items:center;justify-content:center;font-style:italic;font-size:22px;color:var(--dim)}
+#fade.on{opacity:1;pointer-events:auto}
+</style>
+<div id="card" class="ov"><div class="skip" id="cSkip"></div><div class="num2" id="cNum"></div><h2 id="cTitle"></h2><div class="sub2" id="cSub"></div><div class="age" id="cAge"></div></div>
+<div id="fade"><span id="fadeT"></span></div>
+
+<!-- Pause / Steuerung -->
+<style>
+#pause,#help,#death,#end{align-items:center;justify-content:center;background:rgba(6,9,12,.72);backdrop-filter:blur(3px)}
+.panel{width:min(520px,94vw);max-height:92vh;overflow:auto;background:rgba(14,20,26,.96);border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:8px;padding:24px 26px}
+.panel h2{font-size:28px;margin-bottom:6px}
+.panel .meta{color:var(--dim);margin-bottom:12px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;margin:12px 0}
+.keys kbd{justify-self:start;display:inline-block;padding:3px 9px;border-radius:4px;background:#26323c;border:1px solid #3c4b57;font-family:inherit;font-weight:800;font-size:14px;white-space:nowrap}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+.row input[type=range]{flex:1;accent-color:var(--gold);height:30px}
+.tog{min-width:88px;min-height:40px;border-radius:6px;border:1px solid var(--line);background:#1a232b;font-weight:700}
+.tog.on{background:#3a2a14;border-color:var(--gold);color:var(--gold)}
+#death h2{color:var(--red);font-size:40px}
+#end .panel{width:min(600px,94vw);text-align:center}
+#end h2{font-size:clamp(30px,5vw,46px);color:var(--gold)}
+#end .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0}
+#end .stats div{background:#1a232b;border-radius:6px;padding:10px}
+#end .stats b{display:block;font-family:'Cinzel',serif;font-size:26px;color:var(--ink)}
+#end .stats span{color:var(--dim);font-size:14px}
+#end .ded{font-style:italic;color:var(--dim);margin:6px 0 16px}
+</style>
+<div id="pause" class="ov"><div class="panel">
+  <h2>Pause</h2><div class="meta" id="pMeta"></div>
+  <button class="btn main" id="bResume">Weiterspielen</button>
+  <div class="row"><span>Maus-Empfindlichkeit</span><input type="range" id="sens" min="0.3" max="2.5" step="0.1" value="1"></div>
+  <div class="row"><span>Maus Y-Achse umkehren</span><button class="tog" id="tInv">Aus</button></div>
+  <div class="row"><span>Musik</span><button class="tog on" id="tMus">An</button></div>
+  <div class="row"><span>Ton</span><button class="tog on" id="tSnd">An</button></div>
+  <div class="row"><span>Grafik</span><button class="tog on" id="tGfx">Hoch</button></div>
+  <button class="btn" id="bHelp2">Steuerung</button>
+  <button class="btn" id="bTitle">Zum Titelbildschirm<small>Dein Fortschritt ist gespeichert</small></button>
+</div></div>
+<div id="help" class="ov"><div class="panel">
+  <h2>Steuerung</h2>
+  <div class="keys touchonly">
+    <kbd>Linke Seite</kbd><span>Daumen ziehen: laufen (weit ziehen = rennen)</span>
+    <kbd>Rechte Seite</kbd><span>Wischen: umsehen</span>
+    <kbd>Schlag</kbd><span>Schlagen (mehrmals = Kombo)</span>
+    <kbd>Schwer</kbd><span>Schwerer Schlag – bricht Deckungen</span>
+    <kbd>Rolle</kbd><span>Weicht Angriffen aus</span>
+    <kbd>Block</kbd><span>Halten zum Blocken · genau beim Treffer = Parade</span>
+    <kbd>Axt</kbd><span>Wurfaxt (ab Kapitel 2)</span>
+    <kbd>Wut</kbd><span>Berserkerwut, wenn die Leiste voll ist (ab Kapitel 3)</span>
+    <kbd>Reden</kbd><span>Erscheint bei Personen und Gegenständen</span>
+    <kbd>II</kbd><span>Pause</span>
+  </div>
+  <div class="keys keyb">
+    <kbd>W A S D</kbd><span>Laufen</span>
+    <kbd>Maus</kbd><span>Umsehen (ins Spiel klicken, um die Maus zu fangen)</span>
+    <kbd>Shift</kbd><span>Rennen</span>
+    <kbd>Leertaste</kbd><span>Rolle – weicht Angriffen aus</span>
+    <kbd>Linksklick / J</kbd><span>Schlag (mehrmals = Kombo)</span>
+    <kbd>Rechtsklick / K</kbd><span>Schwerer Schlag – bricht Deckungen</span>
+    <kbd>Q / L halten</kbd><span>Blocken · genau beim Treffer = Parade</span>
+    <kbd>F</kbd><span>Wurfaxt (ab Kapitel 2)</span>
+    <kbd>R</kbd><span>Berserkerwut, wenn die Leiste voll ist (ab Kapitel 3)</span>
+    <kbd>E</kbd><span>Reden, benutzen, Dialog weiter</span>
+    <kbd>Pfeiltasten</kbd><span>Kamera drehen (ohne Maus)</span>
+    <kbd>Esc</kbd><span>Pause</span>
+  </div>
+  <p class="meta">Rote Kreise am Boden zeigen, wo gleich ein schwerer Angriff einschlägt. Gegner, die rot aufblitzen, holen gerade zum Schlag aus.</p>
+  <button class="btn main" id="bHelpOk">Verstanden</button>
+</div></div>
+<div id="death" class="ov"><div class="panel" style="text-align:center">
+  <h2>Gefallen</h2><p class="meta">Doch Walhall muss noch warten. Die Walküren schicken dich zurück.</p>
+  <button class="btn main" id="bRevive" style="text-align:center">Weiterkämpfen</button>
+</div></div>
+<div id="end" class="ov"><div class="panel">
+  <div class="cz" style="color:var(--dim);letter-spacing:.2em;font-size:14px">ENDE</div>
+  <h2 id="eTitle">Die Saga von —</h2>
+  <p class="ded" id="eDed"></p>
+  <div class="stats" id="eStats"></div>
+  <button class="btn main" id="bFree" style="text-align:center">Weiter durch die Welt streifen</button>
+  <button class="btn" id="bNew2" style="text-align:center">Neue Saga beginnen</button>
+</div></div>
+
+<!-- Minispiel -->
+<style>
+#mini{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,90vw);background:rgba(12,18,24,.94);border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:8px;padding:18px 20px;z-index:31;display:none;text-align:center}
+#mini h3{font-size:22px;margin-bottom:10px}
+#mBar{position:relative;height:26px;background:#2a1c14;border-radius:4px;overflow:hidden;border:1px solid #000}
+#mZone{position:absolute;top:0;bottom:0;background:linear-gradient(#5fbf4a,#3a8a2e)}
+#mNeedle{position:absolute;top:-2px;bottom:-2px;width:4px;margin-left:-2px;background:#fff;box-shadow:0 0 8px #fff}
+#mini p{margin:10px 0 0;color:var(--dim)}
+</style>
+<div id="mini"><h3 id="mTitle">Steinheben</h3><div id="mBar"><div id="mZone"></div><div id="mNeedle"></div></div><p class="keyb">Drück <b>E</b>, <b>Leertaste</b> oder klick, wenn der Zeiger im grünen Feld ist!</p><p class="touchonly">Tippe, wenn der Zeiger im grünen Feld ist!</p></div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

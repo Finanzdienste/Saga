@@ -1,0 +1,13 @@
+{
+  "name": "saga-der-schildmaid",
+  "private": true,
+  "type": "module",
+  "description": "Nur für die Tests. Das Spiel selbst hat keinen Bauschritt; Three.js liegt in vendor/.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "serve": "node tests/statisch.mjs 8300"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

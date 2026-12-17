@@ -1,0 +1,782 @@
+// Saga der Schildmaid – Hauptprogramm
+import * as THREE from 'three';
+import { World, ENV, PL, heightAt } from './world.js';
+import { FX } from './fx.js';
+import { Sound } from './audio.js';
+import { Player, Enemy, NPC, Food } from './entities.js';
+import { CHAPTERS, QUESTS, SKIP_TEXT, setupNPCs, NAMES, HIDDEN_RUNES, LOG_PILES, buildShip, buildTable } from './quests.js';
+import { HERO_STAGE, buildCollectible, buildLogPile } from './models.js';
+import { clamp, lerp, angDiff, fmtM } from './util.js';
+import { initTouch, touchText } from './touch.js';
+
+const $ = (s) => document.querySelector(s);
+// Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
+export const FASSUNG = 2;
+const SAVE_KEY = 'saga-schildmaid-v1';
+
+// Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; const b = document.getElementById('bInstall'); if (b) b.style.display = 'block'; });
+addEventListener('appinstalled', () => { installEvt = null; const b = document.getElementById('bInstall'); if (b) b.style.display = 'none'; });
+const BOSSN = { ulfgar: 'Ulfgar Blutbart', hrafn: 'Jarl Hrafn', hrimthurs: 'Hrimthurs' };
+const SUGG = ['Amy Eisenfaust', 'Amy Bärenherz', 'Amy die Unbeugsame', 'Freydis', 'Brynhild Sturmaxt', 'Astrid Wolfsblut', 'Sigrid die Große'];
+const HAIRS = [['blond', '#e2c26a'], ['rot', '#b5532a'], ['braun', '#6b4428'], ['schwarz', '#26201c'], ['weiss', '#e8e3da']];
+const SKINS = ['#f3d3bd', '#eac0a0', '#d6a07a', '#a86f4a', '#7a4a2e'];
+
+// ---------------- Laden ----------------
+const loadBar = $('#loadbar i'), loadTxt = $('#loadtxt');
+const step = (p, t) => new Promise((r) => { loadBar.style.width = p + '%'; if (t) loadTxt.textContent = t; setTimeout(r, 30); });
+
+let renderer, scene, camera, world, fx, sun, hemi;
+const G = {
+  enemies: [], npcs: {}, projectiles: [], foods: [], interacts: [], breakables: [], targets: [], props: {}, timers: [],
+  time: 0, hitStop: 0, lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
+  ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, name: 'Amy', look: { hair: 'blond', skin: '#eac0a0' }, runes: [], done: false, onIsland: false,
+};
+G.snd = new Sound();
+
+async function boot() {
+  await step(8, 'Die Welt wird erschaffen …');
+  renderer = new THREE.WebGLRenderer({ canvas: $('#c'), antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1400);
+  G.scene = scene; G.camera = camera;
+  hemi = new THREE.HemisphereLight('#d0e8ff', '#55603e', 1.1); scene.add(hemi);
+  sun = new THREE.DirectionalLight('#fff0d4', 2.6); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 260 });
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+  scene.add(sun, sun.target);
+  scene.fog = new THREE.Fog('#cfe3ee', 90, 420);
+  await step(25, 'Berge und Fjorde entstehen …');
+  world = new World(scene); G.world = world;
+  await step(70, 'Das Dorf erwacht …');
+  fx = new FX(scene, camera, document.body); G.fx = fx;
+  G.player = new Player(G);
+  G.player.setChapter(1, G.look, 0);
+  G.player.place(PL.spawn[0], PL.spawn[1], 2.6);
+  // Langschiffe
+  G.shipHome = buildShip(); G.shipHome.position.set(PL.ship[0], -0.6, PL.ship[1]); G.shipHome.rotation.y = 0.15; scene.add(G.shipHome);
+  G.shipIsland = buildShip(); G.shipIsland.position.set(PL.islandShip[0], -0.6, PL.islandShip[1]); G.shipIsland.rotation.y = -2.4; G.shipIsland.visible = false; scene.add(G.shipIsland);
+  // Marker
+  buildCollectibles();
+  applyEnv(1);
+  setupNPCs(G, 1);
+  await step(95, 'Fast bereit …');
+  addEventListener('resize', onResize); onResize();
+  bindInput(); bindUI();
+  renderer.compile(scene, camera);
+  await step(100);
+  $('#load').style.display = 'none';
+  $('#fassung').textContent = 'Version ' + FASSUNG;
+  // Offline: Service Worker hält alle Dateien vor (im Artefakt-Rahmen nicht erlaubt, dann still weiter)
+  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('nosw')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) {}
+  showTitle();
+  requestAnimationFrame(frame);
+}
+
+function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+
+// ---------------- Umgebung ----------------
+function applyEnv(ch) {
+  const e = ENV[ch];
+  world.setSkyColors(e.top, e.hor);
+  scene.fog.color.set(e.fog); scene.fog.near = e.near; scene.fog.far = e.far;
+  sun.color.set(e.sun); sun.intensity = e.sunI;
+  hemi.color.set(e.sky); hemi.groundColor.set(e.gnd); hemi.intensity = e.hemiI;
+  G.sunDir = new THREE.Vector3(...e.dir).normalize();
+  const winter = ch === 5;
+  world.setWinter(winter); world.setWinterTrees(winter); fx.setSnow(winter);
+  world.clouds.children.forEach((c) => c.children.forEach((m) => m.material.color.set(ch === 4 ? '#b8c0c6' : '#ffffff')));
+}
+
+// ---------------- Sammelobjekte ----------------
+function buildCollectibles() {
+  G.collect = HIDDEN_RUNES.map(([x, z], i) => {
+    const c = buildCollectible(); c.g.position.set(x, heightAt(x, z), z); scene.add(c.g);
+    return { i, x, z, c, got: false };
+  });
+}
+function refreshCollectibles() { for (const c of G.collect) { c.got = G.runes.includes(c.i); c.c.g.visible = !c.got; } }
+
+// ---------------- G-Funktionen ----------------
+G.after = (t, fn) => G.timers.push({ t, fn });
+G.emit = (evt, data) => {
+  if (evt === 'kill') {
+    for (const a of G.amb || []) if (a.list && a.list.includes(data)) a.left--;
+    if (G.q && G.q.def.onKill && !G.q.done) G.q.def.onKill(G, G.q, data);
+  }
+};
+G.spawn = (type, x, z, o = {}) => { const e = new Enemy(G, type, x, z, o); G.enemies.push(e); return e; };
+G.clearTag = (tag) => { G.enemies = G.enemies.filter((e) => { if (e.tag === tag) { e.dispose(); return false; } return true; }); };
+G.aliveTag = (tag) => G.enemies.filter((e) => e.tag === tag && e.alive).length;
+G.spawnFood = (x, z) => G.foods.push(new Food(G, x, z));
+G.addNPC = (id, name, look, x, z, yaw, o = {}) => { if (G.npcs[id]) G.removeNPC(id); const n = new NPC(G, id, name, look, x, z, yaw, o); G.npcs[id] = n; return n; };
+G.removeNPC = (id) => { const n = G.npcs[id]; if (n) { n.dispose(); delete G.npcs[id]; } };
+G.addProp = (id, obj) => { G.removeProp(id); scene.add(obj); G.props[id] = obj; };
+G.removeProp = (id) => { const o = G.props[id]; if (o) { scene.remove(o); delete G.props[id]; } };
+G.addInteract = (o) => { G.removeInteract(o.id); G.interacts.push(o); };
+G.removeInteract = (id) => { G.interacts = G.interacts.filter((i) => i.id !== id); };
+G.addTarget = (t) => { t.alive = true; G.targets.push(t); };
+G.removeTarget = (id) => { G.targets = G.targets.filter((t) => t.id !== id); };
+G.addBreakable = (b) => { b.alive = true; G.breakables.push(b); };
+G.removeBreakable = (id) => { G.breakables = G.breakables.filter((b) => b.id !== id); };
+G.setMarker = (x, z) => { G.marker = { type: 'pos', x, z }; };
+G.markNPC = (id) => { G.marker = { type: 'npc', id }; };
+G.markTag = (tag) => { G.marker = { type: 'tag', tag }; };
+G.music = (mood) => { if (!G.snd.ctx) return; const m = mood === 'calm' && G.chapter === 5 ? 'winter' : mood; if (G.curMusic === m) return; G.curMusic = m; G.snd.startMusic(m); };
+G.boss = (e) => { G.bossE = e; $('#boss').style.display = e ? 'block' : 'none'; if (e) $('#bossN').textContent = e.cfg.name; };
+G.canEnter = (x, z) => {
+  if (G.onIsland) return true;
+  const ch = G.chapter, msg = (t) => { if (G.time - (G.lastGate || -9) > 3) { G.lastGate = G.time; G.toast(t); } };
+  if (ch === 1 && Math.hypot(x, z) > 96) { msg('Mutter ruft: »{name}! Nicht so weit weg vom Dorf!«'); return false; }
+  if (ch === 2 && (x > 128 || z < -232)) { msg('Torvald: »Dort draußen ist es noch zu gefährlich für dich.«'); return false; }
+  if ((ch === 3 || ch === 4) && Math.hypot(x - PL.arena[0], z - PL.arena[1]) < 80 && heightAt(x, z) > 32) { msg('Der Pass zum Jötunfjell ist tief verschneit.'); return false; }
+  return true;
+};
+G.toIsland = (on) => {
+  G.onIsland = on;
+  G.shipIsland.visible = on; G.shipHome.visible = !on;
+  if (on) G.player.place(PL.beach[0] + 2, PL.beach[1] - 2, -0.8); else G.player.place(3, 96, Math.PI);
+  camYaw = G.player.yaw;
+};
+G.ui = { toast: (t, c) => G.toast(t, c), hurtFlash: () => { const h = $('#hurt'); h.style.transition = 'none'; h.style.opacity = '1'; requestAnimationFrame(() => { h.style.transition = 'opacity .45s'; h.style.opacity = '0'; }); } };
+G.toast = (text, cls = '') => {
+  const box = $('#toasts');
+  while (box.children.length > 3) box.firstChild.remove();
+  const d = document.createElement('div'); d.className = 'toast ' + cls; d.textContent = fill(text);
+  box.appendChild(d); setTimeout(() => d.remove(), cls === 'big' ? 3400 : 2600);
+};
+let hintT = 0;
+G.hint = (t) => { const h = $('#hint'); h.textContent = fill(t); h.style.display = 'block'; hintT = 9; };
+G.objective = (text, n, goal) => { $('#qO').textContent = n === undefined || n === null ? fill(text) : `${fill(text)} (${n}/${goal})`; };
+const fill = (s) => { s = String(s).replaceAll('{name}', G.name); return touch && touch.on ? touchText(s) : s; };
+
+G.addRuhm = (n, label, pos) => {
+  if (n > 0) {
+    G.ruhm += n; G.chRuhm += n;
+    G.toast(`+${n} Ruhm${label ? ' · ' + label : ''}`, 'ruhm'); G.snd.ruhm();
+    if (pos) fx.number(new THREE.Vector3(pos.x, pos.y + 2, pos.z), `+${n} Ruhm`, 'ruhm');
+  } else if (label) G.toast(label, 'ruhm');
+  updateGrowth();
+};
+function updateGrowth() {
+  const goal = CHAPTERS[G.chapter].goal;
+  G.player.setProgress(G.chRuhm / goal);
+  if (G.player.hT - (G.lastAnnH || 0) >= 0.01) {
+    if (G.lastAnnH) { G.toast(`Du wächst! Jetzt ${fmtM(G.player.hT)}`); G.snd.grow(); fx.sparkle(G.player.pos.clone().setY(G.player.pos.y + G.player.h), '#ffe08a', 20); }
+    G.lastAnnH = G.player.hT;
+  }
+}
+
+// ---------------- Dialoge ----------------
+const dlg = { queue: [], cur: null, i: 0, shown: 0, full: '' };
+G.say = (lines, cb) => {
+  dlg.queue.push({ lines, cb });
+  if (!dlg.cur) nextDialog();
+};
+function nextDialog() {
+  dlg.cur = dlg.queue.shift() || null;
+  if (!dlg.cur) { $('#dlg').style.display = 'none'; updateLock(); return; }
+  dlg.i = 0; showLine(); updateLock();
+}
+function showLine() {
+  const [who, text] = dlg.cur.lines[dlg.i];
+  const el = $('#dlg'); el.style.display = 'block';
+  el.classList.toggle('narr', who === 'narr');
+  $('#dWho').textContent = who === 'hero' ? G.name : NAMES[who] || BOSSN[who] || who;
+  dlg.full = fill(text); dlg.shown = 0; $('#dTxt').textContent = '';
+  const n = G.npcs[who]; if (n) n.talkT = Math.min(3, 0.6 + dlg.full.length * 0.03);
+}
+function advanceDialog() {
+  if (!dlg.cur) return;
+  if (dlg.shown < dlg.full.length) { dlg.shown = dlg.full.length; $('#dTxt').textContent = dlg.full; return; }
+  G.snd.ui();
+  dlg.i++;
+  if (dlg.i >= dlg.cur.lines.length) { const cb = dlg.cur.cb; dlg.cur = null; $('#dlg').style.display = 'none'; if (cb) cb(); if (!dlg.cur) nextDialog(); }
+  else showLine();
+}
+let miniOn = null;
+function updateLock() { G.lockInput = !!dlg.cur || !!miniOn || G.cardOn || G.player.dead || G.fading; }
+
+// ---------------- Minispiel ----------------
+G.minigame = (o, cb) => {
+  const c = 0.25 + Math.random() * 0.5;
+  miniOn = { ...o, c, t: 0, cb };
+  $('#mTitle').textContent = o.title || 'Steinheben';
+  $('#mZone').style.left = (c - o.zone / 2) * 100 + '%'; $('#mZone').style.width = o.zone * 100 + '%';
+  $('#mini').style.display = 'block'; updateLock();
+};
+function stopMini() {
+  const m = miniOn; if (!m) return;
+  const p = Math.abs(((m.t * m.speed) % 2) - 1);
+  const ok = Math.abs(p - m.c) <= m.zone / 2 + 0.01;
+  miniOn = null; $('#mini').style.display = 'none'; updateLock();
+  m.cb(ok);
+}
+
+// ---------------- Überblendungen ----------------
+G.fade = (mid, text, end) => {
+  G.fading = true; updateLock();
+  $('#fadeT').textContent = text ? fill(text) : ''; $('#fade').classList.add('on');
+  setTimeout(() => { mid && mid(); setTimeout(() => { $('#fade').classList.remove('on'); setTimeout(() => { G.fading = false; updateLock(); end && end(); }, 700); }, 1500); }, 750);
+};
+function showCard(ch, skipText, mid, end) {
+  G.cardOn = true; updateLock();
+  const c = $('#card');
+  $('#cSkip').textContent = skipText || '';
+  $('#cNum').textContent = 'KAPITEL ' + ch;
+  $('#cTitle').textContent = CHAPTERS[ch].title;
+  $('#cSub').textContent = CHAPTERS[ch].sub;
+  $('#cAge').textContent = `${G.name} ist ${HERO_STAGE[ch].age} Jahre alt.`;
+  c.classList.add('on'); requestAnimationFrame(() => c.classList.add('vis'));
+  G.snd.horn();
+  setTimeout(() => { mid && mid(); }, 900);
+  setTimeout(() => { c.classList.remove('vis'); setTimeout(() => { c.classList.remove('on'); G.cardOn = false; updateLock(); end && end(); }, 800); }, 4200);
+}
+
+// ---------------- Kapitel & Aufgaben ----------------
+function clearWorld() {
+  for (const e of G.enemies) e.dispose(); G.enemies = []; G.attackTokens = 0;
+  for (const p of G.projectiles) p.kill(); G.projectiles = [];
+  for (const f of G.foods) f.kill(); G.foods = [];
+  for (const id of Object.keys(G.props)) G.removeProp(id);
+  G.interacts = []; G.targets = []; G.breakables = []; G.marker = null; G.boss(null);
+  G.world.col.list.filter((c) => c.tag === 'quest').forEach((c) => (c.on = false));
+}
+function setupChapter(ch, prog = 0) {
+  clearWorld();
+  G.chapter = ch;
+  G.player.setChapter(ch, G.look, prog);
+  G.lastAnnH = G.player.hT;
+  applyEnv(ch);
+  setupNPCs(G, ch);
+  G.onIsland = false; G.shipHome.visible = true; G.shipIsland.visible = false;
+  setupAmbient(ch);
+  if (ch === 1) setupLogs();
+  $('#raB').style.display = ch >= 3 ? 'block' : 'none';
+  $('#qCh').textContent = `Kapitel ${ch} · ${CHAPTERS[ch].title}`;
+  refreshCollectibles();
+  G.curMusic = null; G.music('calm');
+}
+function setupLogs() {
+  LOG_PILES.forEach(([x, z], i) => {
+    const l = buildLogPile(); l.g.position.set(x, heightAt(x, z), z); l.g.rotation.y = i; G.addProp('log' + i, l.g);
+    let hp = 14;
+    G.addBreakable({ id: 'log' + i, x, z, r: 0.9, hit: (d) => {
+      hp -= d; G.snd.wood(); fx.burst(l.g.position.clone().setY(l.g.position.y + 0.5), '#c9a26a', 8, 2.5, 0.1, 0.6);
+      if (hp <= 0) { G.removeBreakable('log' + i); G.removeProp('log' + i); G.addRuhm(4, 'Feuerholz gehackt', l.g.position); }
+    } });
+  });
+}
+function startQuest(i) {
+  const list = QUESTS[G.chapter];
+  G.qi = i;
+  if (i >= list.length) return;
+  const def = list[i];
+  const q = { def }; q.finish = () => completeQuest(q);
+  G.q = q;
+  $('#qT').textContent = def.title; G.objective('');
+  G.marker = null;
+  def.start(G, q);
+}
+function completeQuest(q) {
+  if (q.done) return; q.done = true;
+  const def = q.def;
+  def.cleanup && def.cleanup(G, q);
+  def.finishHook && def.finishHook(G);
+  G.marker = null; G.objective('Aufgabe erfüllt');
+  G.addRuhm(def.ruhm, 'Aufgabe erfüllt: ' + def.title);
+  G.qi++;
+  const list = QUESTS[G.chapter];
+  if (G.qi < list.length) { save(); G.after(1.4, () => { if (G.q === q) startQuest(G.qi); }); }
+  else if (G.chapter < 5) G.after(1.6, () => nextChapter());
+  else G.after(1.5, () => ending());
+}
+function nextChapter() {
+  const ch = G.chapter + 1;
+  G.ruhmPrev = G.ruhm;
+  G.chRuhm = 0; G.qi = 0; G.q = null;
+  showCard(ch, SKIP_TEXT[ch], () => {
+    setupChapter(ch, 0);
+    G.player.place(PL.spawn[0], PL.spawn[1] + 1, Math.PI); camYaw = Math.PI; camPitch = 0.22;
+    save();
+  }, () => startQuest(0));
+}
+function placeAtCheckpoint() {
+  const def = QUESTS[G.chapter][G.qi];
+  if (!def) { G.player.place(PL.spawn[0], PL.spawn[1], 2.6); return; }
+  if (def.island) { G.onIsland = true; G.shipIsland.visible = true; G.shipHome.visible = false; }
+  else { G.onIsland = false; G.shipIsland.visible = false; G.shipHome.visible = true; }
+  G.player.place(def.cp[0], def.cp[1], G.player.yaw);
+  camYaw = G.player.yaw;
+}
+
+// Umherstreifende Gegner (Bonus-Ruhm)
+const AMB = [
+  { ch: [2, 3, 4], type: 'wolf', x: -40, z: -118, n: 3 },
+  { ch: [2, 3, 4], type: 'wolf', x: -128, z: -132, n: 3 },
+  { ch: [2, 3, 4], type: 'wolf', x: 66, z: -150, n: 2 },
+  { ch: [3, 4], type: 'bandit', x: 96, z: -46, n: 2, mix: 'archer' },
+  { ch: [3, 4], type: 'bandit', x: -96, z: -102, n: 3 },
+  { ch: [5], type: 'draugr', x: -40, z: -118, n: 2 },
+  { ch: [5], type: 'wolf', x: -128, z: -132, n: 3, cfg: { hp: 160, dmg: 20, name: 'Eiswolf', build: undefined } },
+  { ch: [5], type: 'draugr', x: 62, z: -152, n: 2 },
+  { ch: [5], type: 'draugr', x: 150, z: -70, n: 2 },
+  { ch: [5], type: 'draugr', x: -90, z: -60, n: 2 },
+];
+function setupAmbient(ch) {
+  G.amb = AMB.filter((a) => a.ch.includes(ch)).map((a) => ({ ...a, list: [], left: 0, t: 0 }));
+}
+function updateAmbient(dt) {
+  if (G.onIsland) return;
+  const P = G.player.pos;
+  for (const a of G.amb) {
+    a.t -= dt;
+    if (a.left > 0 || a.t > 0) continue;
+    if (Math.hypot(P.x - a.x, P.z - a.z) < 65) continue;
+    a.list = [];
+    for (let i = 0; i < a.n; i++) {
+      const type = a.mix && i === a.n - 1 ? a.mix : a.type;
+      const o = { tag: 'amb', leash: 40 };
+      const e = G.spawn(type, a.x + Math.cos(i * 2.1) * 4, a.z + Math.sin(i * 2.1) * 4, o);
+      if (a.cfg) { e.maxHp = e.hp = a.cfg.hp; e.cfg.dmg = a.cfg.dmg; e.cfg.name = a.cfg.name; }
+      a.list.push(e);
+    }
+    a.left = a.n; a.t = 100;
+  }
+}
+
+// ---------------- Tod & Ende ----------------
+G.onPlayerDeath = () => {
+  G.snd.death(); G.stats.deaths++; updateLock();
+  setTimeout(() => { releaseMouse(); $('#death').classList.add('on'); }, 1600);
+};
+function revive() {
+  $('#death').classList.remove('on');
+  const P = G.player;
+  P.dead = false; P.deadT = 0; P.hp = P.maxHp; P.stamina = 100; P.act = null; P.inv = 2;
+  placeAtCheckpoint();
+  for (const e of G.enemies) {
+    e.act = null; e.clearRing(); e.jump = 0;
+    if (e.isBoss && e.alive) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.35); e.pos.copy(e.home); e.alert = false; }
+  }
+  G.attackTokens = 0;
+  G.clearTag('hilfe');
+  updateLock(); grabMouse();
+}
+function ending() {
+  G.done = true; save();
+  G.fade(() => {
+    clearWorld(); setupNPCs(G, 5); G.amb = [];
+    const ring = [['eirik', -4, -24.5], ['torvald', -6.5, -21], ['ragnhild', -5, -18], ['brokk', -8.5, -16], ['bjorn', -3, -12.5], ['gunnhild', 2, -11], ['ulf', 6, -11.5], ['groa', 8.5, -14], ['v1', -9.5, -20], ['v2', -10.5, -12.5], ['v3', 9, -19], ['v4', 4, -26]];
+    for (const [id, x, z] of ring) { const n = G.npcs[id]; if (n) { n.moveTo(x, z); n.baseYaw = Math.atan2(0 - x, -22.5 - z); n.play('cheer', 1.6, true); } }
+    for (const [x, z, r] of [[-7, -14, 0.4], [7, -14, -0.4]]) { const t = buildTable(); t.position.set(x, heightAt(x, z), z); t.rotation.y = r; G.addProp('table' + x, t); }
+    G.player.place(0, -22.5, 0.4);
+    camYaw = -2.62; camPitch = 0.16;
+    G.marker = null; $('#qT').textContent = 'Das Fest'; G.objective('Feiere mit dem Dorf');
+  }, 'Am Abend im Dorf …', () => {
+    G.say([['eirik', 'Hebt die Hörner! Auf {name}, die Bezwingerin des Frostriesen!'], ['narr', 'Das ganze Dorf jubelt. Die Hörner klingen bis über den Fjord.'], ['torvald', 'Weißt du noch, wie du mit sechs Jahren gegen die Übungspuppen gekämpft hast? Ich habe es immer gesagt.'], ['torvald', 'Eines Tages wirst du größer sein als ich. Und jetzt schau dich an: zwei Meter Schildmaid!'], ['ragnhild', 'Mein kleines Mädchen … gar nicht mehr so klein.'], ['narr', 'Und so wurde die Saga von {name} gesungen, an jedem Feuer im ganzen Norden. Noch heute erzählt man sie.']], () => {
+      G.player.startAct('cheer', 1.6); G.snd.victory();
+      setTimeout(showEnd, 1800);
+    });
+  });
+}
+function showEnd() {
+  releaseMouse();
+  $('#eTitle').textContent = 'Die Saga von ' + G.name;
+  $('#eDed').textContent = 'Vom Holzschwert bis zum Frostriesen – eine echte Legende des Nordens.';
+  const t = Math.round(G.stats.time / 60);
+  $('#eStats').innerHTML = [[fmtM(G.player.hT), 'Größe am Ende'], [String(G.ruhm), 'Ruhm gesammelt'], [String(G.stats.kills), 'Gegner bezwungen'], [`${G.runes.length}/${HIDDEN_RUNES.length}`, 'Verborgene Runen'], [`${t} min`, 'Spielzeit'], [String(G.stats.deaths), 'Ausflüge nach Walhall']].map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
+  $('#end').classList.add('on'); state = 'end';
+}
+function freeRoam() {
+  $('#end').classList.remove('on'); state = 'play';
+  G.q = null; $('#qT').textContent = 'Freies Spiel'; G.objective(`Finde alle verborgenen Runensteine (${G.runes.length}/${HIDDEN_RUNES.length})`);
+  setupAmbient(5);
+  grabMouse();
+}
+
+// ---------------- Speichern ----------------
+let memSave = null;
+function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done }; }
+function save() { memSave = saveData(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(memSave)); } catch (e) {} }
+function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); if (s) return JSON.parse(s); } catch (e) {} return memSave; }
+try { window.claude?.hot?.snapshot(() => (state === 'play' || state === 'pause' ? { save: saveData() } : { save: loadSave() })); } catch (e) {}
+const hotStart = (data) => { if (data && data.save) memSave = data.save; };
+try { if (window.claude?.hot?.ready) window.claude.hot.ready(hotStart); else hotStart(window.claude?.hot?.data); } catch (e) {}
+
+// ---------------- Eingabe ----------------
+const keys = new Set(), pressed = new Set();
+let locked = false, fallbackMouse = false, suppressPause = false, sens = 1, invY = false, zoom = 1, lastMouse = 0;
+let camYaw = 0, camPitch = 0.28;
+let touch = null;
+function grabMouse() {
+  if (fallbackMouse || (touch && touch.on)) return;
+  const c = $('#c');
+  try {
+    const r = c.requestPointerLock && c.requestPointerLock();
+    if (r && r.catch) r.catch(() => { fallbackMouse = true; G.toast('Maus kann nicht gefangen werden – bewege die Maus oder nutze die Pfeiltasten.'); });
+  } catch (e) { fallbackMouse = true; }
+}
+function releaseMouse() { suppressPause = true; try { document.exitPointerLock && document.exitPointerLock(); } catch (e) {} setTimeout(() => (suppressPause = false), 300); }
+function bindInput() {
+  addEventListener('keydown', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') return;
+    if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (!e.repeat) pressed.add(e.code);
+    keys.add(e.code);
+    if (e.code === 'Escape' && !locked) { if (state === 'play') openPause(); else if (state === 'pause') resume(); }
+    if (e.code === 'KeyM' && (state === 'play' || state === 'pause')) toggleMusic();
+  });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('blur', () => keys.clear());
+  const c = $('#c');
+  const canvasDown = (e) => {
+    G.snd.init();
+    if (state !== 'play') return;
+    if (!locked && !fallbackMouse) { grabMouse(); if (!dlg.cur && !miniOn) return; }
+    pressed.add('M' + e.button); keys.add('M' + e.button);
+  };
+  c.addEventListener('mousedown', canvasDown);
+  touch = initTouch({
+    keys, pressed,
+    look: (dx, dy) => { camYaw -= dx * 0.0065 * sens; camPitch = clamp(camPitch + dy * 0.0055 * sens * (invY ? -1 : 1), -0.45, 1.15); lastMouse = G.time; },
+    tap: () => { G.snd.init(); if (state !== 'play') return true; if (dlg.cur) { advanceDialog(); return true; } if (miniOn) { stopMini(); return true; } return false; },
+    pause: () => openPause(),
+    mouse: (e) => canvasDown(e),
+    onEnable: () => {
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25)); onResize();
+      sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    },
+  });
+  addEventListener('mouseup', (e) => keys.delete('M' + e.button));
+  c.addEventListener('contextmenu', (e) => e.preventDefault());
+  $('#dlg').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); advanceDialog(); });
+  $('#mini').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); stopMini(); });
+  addEventListener('mousemove', (e) => {
+    if (state !== 'play') return;
+    if (locked || fallbackMouse) {
+      camYaw -= e.movementX * 0.0024 * sens;
+      camPitch = clamp(camPitch + e.movementY * 0.0024 * sens * (invY ? -1 : 1), -0.45, 1.15);
+      lastMouse = G.time;
+    }
+  });
+  c.addEventListener('wheel', (e) => { zoom = clamp(zoom + Math.sign(e.deltaY) * 0.08, 0.65, 1.6); }, { passive: true });
+  document.addEventListener('pointerlockchange', () => {
+    locked = document.pointerLockElement === $('#c');
+    $('#cross').style.display = locked ? 'block' : 'none';
+    if (!locked && state === 'play' && !suppressPause && !G.player.dead) openPause();
+  });
+  document.addEventListener('pointerlockerror', () => { fallbackMouse = true; G.toast('Maus kann nicht gefangen werden – bewege die Maus oder nutze die Pfeiltasten.'); });
+}
+const down = (...c) => c.some((k) => keys.has(k));
+const hit = (...c) => c.some((k) => pressed.has(k));
+
+// ---------------- Menüs ----------------
+let state = 'loading';
+function showTitle() {
+  state = 'title';
+  $('#hud').classList.remove('on');
+  ['#create', '#pause', '#end', '#death', '#help'].forEach((s) => $(s).classList.remove('on'));
+  $('#title').classList.add('on');
+  const s = loadSave();
+  if (s) { $('#bCont').style.display = 'block'; $('#contInfo').textContent = s.done ? `${s.name} · Saga vollendet` : `${s.name} · Kapitel ${s.ch}: ${CHAPTERS[s.ch].title}`; }
+  else $('#bCont').style.display = 'none';
+  G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], 2.6);
+}
+function bindUI() {
+  $('#bNew').onclick = () => { G.snd.init(); openCreate(); };
+  $('#bNew2').onclick = () => { $('#end').classList.remove('on'); openCreate(); };
+  $('#bCont').onclick = () => { G.snd.init(); continueGame(); };
+  $('#bHelp').onclick = () => { $('#help').classList.add('on'); };
+  $('#bInstall').onclick = async () => { if (!installEvt) return; const e = installEvt; installEvt = null; try { e.prompt(); await e.userChoice; } catch (err) {} $('#bInstall').style.display = 'none'; };
+  $('#bHelp2').onclick = () => { $('#help').classList.add('on'); };
+  $('#bHelpOk').onclick = () => { $('#help').classList.remove('on'); };
+  $('#bBack').onclick = () => { $('#create').classList.remove('on'); showTitle(); };
+  $('#bStart').onclick = () => { G.snd.init(); newGame(); };
+  $('#bResume').onclick = () => resume();
+  $('#bTitle').onclick = () => { save(); $('#pause').classList.remove('on'); clearWorld(); setupChapter(1, 0); G.q = null; showTitle(); };
+  $('#bRevive').onclick = () => revive();
+  $('#bFree').onclick = () => freeRoam();
+  $('#sens').oninput = (e) => { sens = +e.target.value; };
+  $('#tInv').onclick = (e) => { invY = !invY; e.target.textContent = invY ? 'An' : 'Aus'; e.target.classList.toggle('on', invY); };
+  $('#tMus').onclick = () => toggleMusic();
+  $('#tSnd').onclick = (e) => { G.snd.setMuted(!G.snd.muted); e.target.textContent = G.snd.muted ? 'Aus' : 'An'; e.target.classList.toggle('on', !G.snd.muted); };
+  $('#tGfx').onclick = (e) => { const hi = e.target.textContent !== 'Hoch'; e.target.textContent = hi ? 'Hoch' : 'Niedrig'; e.target.classList.toggle('on', hi); renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 1.5) : 1); sun.castShadow = hi; onResize(); };
+  // Namensvorschläge
+  $('#sugg').innerHTML = SUGG.map((s) => `<button class="chip">${s}</button>`).join('');
+  $('#sugg').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#nameIn').value = b.textContent; G.snd.ui(); }));
+  $('#hairSw').innerHTML = HAIRS.map(([n, c]) => `<button data-h="${n}" style="background:${c}" aria-label="${n}"></button>`).join('');
+  $('#skinSw').innerHTML = SKINS.map((c) => `<button data-s="${c}" style="background:${c}" aria-label="Hautton"></button>`).join('');
+  const sel = () => {
+    $('#hairSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.h === G.look.hair));
+    $('#skinSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.s === G.look.skin));
+  };
+  $('#hairSw').onclick = (e) => { const h = e.target.dataset.h; if (!h) return; G.look.hair = h; sel(); G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], G.player.yaw); };
+  $('#skinSw').onclick = (e) => { const s = e.target.dataset.s; if (!s) return; G.look.skin = s; sel(); G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], G.player.yaw); };
+  sel();
+}
+function toggleMusic() { G.snd.setMusic(!G.snd.musicOn); const b = $('#tMus'); b.textContent = G.snd.musicOn ? 'An' : 'Aus'; b.classList.toggle('on', G.snd.musicOn); }
+function openCreate() {
+  $('#title').classList.remove('on'); $('#create').classList.add('on'); state = 'create';
+  G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], 2.6);
+  setTimeout(() => $('#nameIn').focus(), 50);
+}
+function beginPlay() {
+  state = 'play';
+  if (touch && touch.on) { try { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  $('#hud').classList.add('on');
+  $('#hName').textContent = G.name;
+  grabMouse();
+}
+function newGame() {
+  G.name = ($('#nameIn').value || '').trim() || SUGG[0];
+  $('#create').classList.remove('on');
+  Object.assign(G, { ruhm: 0, chRuhm: 0, qi: 0, runes: [], done: false, stats: { kills: 0, time: 0, deaths: 0 }, time: 0 });
+  G.q = null; dlg.queue = []; dlg.cur = null;
+  setupChapter(1, 0);
+  G.player.place(PL.spawn[0], PL.spawn[1] + 1, Math.PI); camYaw = Math.PI; camPitch = 0.22;
+  save();
+  beginPlay();
+  showCard(1, '', null, () => startQuest(0));
+}
+function continueGame() {
+  const s = loadSave(); if (!s) return;
+  Object.assign(G, { name: s.name, look: s.look, ruhm: s.ruhm, chRuhm: s.chRuhm, qi: s.qi, runes: s.runes || [], stats: s.stats || { kills: 0, time: 0, deaths: 0 }, done: !!s.done });
+  dlg.queue = []; dlg.cur = null;
+  $('#title').classList.remove('on');
+  const prog = s.chRuhm / CHAPTERS[s.ch].goal;
+  setupChapter(s.ch, Math.min(1, prog));
+  if (s.done) { G.player.forceSize(2.0, 1.56); G.player.place(0, -15, Math.PI); beginPlay(); freeRoam(); return; }
+  placeAtCheckpoint();
+  beginPlay();
+  G.toast(`Kapitel ${s.ch}: ${CHAPTERS[s.ch].title}`, 'big');
+  G.after(0.6, () => startQuest(s.qi));
+}
+function openPause() {
+  if (state !== 'play') return;
+  state = 'pause'; save();
+  $('#pMeta').textContent = `${G.name} · Kapitel ${G.chapter} · ${fmtM(G.player.h)} · Verborgene Runen ${G.runes.length}/${HIDDEN_RUNES.length}`;
+  $('#pause').classList.add('on');
+}
+function resume() { $('#pause').classList.remove('on'); $('#help').classList.remove('on'); state = 'play'; grabMouse(); }
+
+// ---------------- Kamera ----------------
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
+function updateCamera(dt) {
+  const P = G.player;
+  if (keys.has('ArrowLeft')) camYaw += dt * 2.2;
+  if (keys.has('ArrowRight')) camYaw -= dt * 2.2;
+  if (keys.has('ArrowUp')) camPitch = clamp(camPitch - dt * 1.2, -0.45, 1.15);
+  if (keys.has('ArrowDown')) camPitch = clamp(camPitch + dt * 1.2, -0.45, 1.15);
+  // ohne Maus-Sperre: Kamera schwenkt beim Laufen langsam hinter die Heldin
+  if (!locked && G.time - lastMouse > 1.5 && P.speedNow > 1 && !G.lockInput) camYaw += angDiff(camYaw, P.yaw) * Math.min(1, dt * 0.8);
+  let d = (2.3 + P.h * 1.75) * zoom;
+  if (G.bossE && G.bossE.alive && G.bossE.cfg.giant) d += 5;
+  const tgt = tmp.set(P.pos.x, P.pos.y + P.h * 0.92, P.pos.z);
+  const rx = -Math.cos(camYaw), rz = Math.sin(camYaw);
+  tgt.x += rx * P.h * 0.22; tgt.z += rz * P.h * 0.22;
+  const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+  let x = tgt.x - Math.sin(camYaw) * cp * d, y = tgt.y + sp * d, z = tgt.z - Math.cos(camYaw) * cp * d;
+  const gh = heightAt(x, z) + 0.45; if (y < gh) y = gh;
+  const k = Math.min(1, dt * 14);
+  camPos.set(lerp(camPos.x, x, k), lerp(camPos.y, y, k), lerp(camPos.z, z, k));
+  camLook.copy(tgt);
+  camera.position.copy(camPos);
+  if (fx.shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake));
+  camera.lookAt(camLook);
+}
+function titleCamera(dt, t) {
+  if (state === 'create') {
+    const P = G.player;
+    P.yaw += angDiff(P.yaw, 0.35) * Math.min(1, dt * 3);
+    const fx_ = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+    camera.position.set(P.pos.x + fx_ * 3.2 - fz * 0.9, P.pos.y + 1.15, P.pos.z + fz * 3.2 + fx_ * 0.9);
+    camera.lookAt(P.pos.x - fz * 0.9, P.pos.y + 0.7, P.pos.z + fx_ * 0.9);
+  } else {
+    const a = t * 0.04;
+    camera.position.set(Math.sin(a) * 62, 26, Math.cos(a) * 62);
+    camera.lookAt(0, 7, -4);
+  }
+  G.player.model.update(dt, { speed: 0 });
+  G.player.syncModel();
+}
+
+// ---------------- HUD ----------------
+const hud = { compassBuilt: false };
+function buildCompass() {
+  const marks = [['N', 0], ['NO', 45], ['O', 90], ['SO', 135], ['S', 180], ['SW', 225], ['W', 270], ['NW', 315]];
+  let h = marks.map(([n, b]) => `<span data-b="${b}">${n}</span>`).join('');
+  for (let b = 15; b < 360; b += 15) if (b % 45) h += `<span class="tick" data-b="${b}"></span>`;
+  h += '<span class="mk" id="cMk">◆</span>';
+  $('#compass').innerHTML = h; hud.compassBuilt = true;
+  hud.marks = [...$('#compass').querySelectorAll('span[data-b]')].map((el) => ({ el, b: (+el.dataset.b * Math.PI) / 180 }));
+}
+function markerPos() {
+  const m = G.marker; if (!m) return null;
+  if (m.type === 'pos') return [m.x, m.z];
+  if (m.type === 'npc') { const n = G.npcs[m.id]; return n ? [n.pos.x, n.pos.z] : null; }
+  if (m.type === 'tag') {
+    let best = null, bd = 1e9; const P = G.player.pos;
+    for (const e of G.enemies) if (e.tag === m.tag && e.alive && !e.caught) { const d = Math.hypot(e.pos.x - P.x, e.pos.z - P.z); if (d < bd) { bd = d; best = e; } }
+    return best ? [best.pos.x, best.pos.z] : null;
+  }
+  return null;
+}
+const mv3 = new THREE.Vector3();
+function updateHUD(dt) {
+  const P = G.player;
+  if (!hud.compassBuilt) buildCompass();
+  $('#hSub').textContent = `Alter ${HERO_STAGE[G.chapter].age} · ${fmtM(P.h)}`;
+  $('#hpB i').style.width = (100 * P.hp / P.maxHp) + '%';
+  $('#stB i').style.width = Math.max(0, P.stamina) + '%';
+  $('#raB i').style.width = P.berserk > 0 ? (100 * P.berserk / 12) + '%' : P.rage + '%';
+  $('#raB').classList.toggle('full', P.rage >= 100 && P.canRage);
+  $('#rageV').style.opacity = P.berserk > 0 ? '1' : '0';
+  $('#ruhmN').textContent = G.ruhm;
+  if (touch && touch.on) {
+    $('#tAxe').style.display = P.canThrow ? 'flex' : 'none';
+    $('#tRage').style.display = P.canRage ? 'flex' : 'none';
+    $('#tRage').classList.toggle('full', P.rage >= 100 || P.berserk > 0);
+  }
+  if (G.bossE) $('#bossB').style.width = Math.max(0, 100 * G.bossE.hp / G.bossE.maxHp) + '%';
+  const cb = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
+  for (const m of hud.marks) { const d = angDiff(cb, m.b); m.el.style.display = Math.abs(d) > 1.5 ? 'none' : 'block'; m.el.style.left = 50 + (d / Math.PI) * 100 + '%'; }
+  const mp = markerPos(), mk = $('#cMk'), mark = $('#mark');
+  if (mp && !G.cardOn) {
+    const b = Math.atan2(mp[0] - P.pos.x, -(mp[1] - P.pos.z)), d = angDiff(cb, b);
+    mk.style.display = 'block'; mk.style.left = 50 + clamp(d / Math.PI, -0.48, 0.48) * 100 + '%';
+    const dist = Math.hypot(mp[0] - P.pos.x, mp[1] - P.pos.z);
+    $('#mdist').textContent = Math.round(dist) + ' m';
+    mv3.set(mp[0], heightAt(mp[0], mp[1]) + 2.6, mp[1]).project(camera);
+    if (mv3.z < 1 && Math.abs(mv3.x) < 1.1 && Math.abs(mv3.y) < 1.1 && dist > 3) {
+      mark.style.display = 'block';
+      mark.style.transform = `translate(${(mv3.x * 0.5 + 0.5) * innerWidth}px,${(-mv3.y * 0.5 + 0.5) * innerHeight}px) translate(-50%,-100%)`;
+      $('#markD').textContent = Math.round(dist) + ' m';
+    } else mark.style.display = 'none';
+  } else { mk.style.display = 'none'; $('#mdist').textContent = ''; mark.style.display = 'none'; }
+  if (hintT > 0) { if (!dlg.cur) hintT -= dt; $('#hint').style.display = hintT > 0 && !dlg.cur ? 'block' : 'none'; }
+}
+
+// ---------------- Interaktion ----------------
+function findInteract() {
+  const P = G.player.pos; let best = null, bd = 1e9;
+  for (const i of G.interacts) { const d = Math.hypot(i.x - P.x, i.z - P.z); if (d < i.r && d < bd) { bd = d; best = i; } }
+  for (const id in G.npcs) {
+    const n = G.npcs[id], d = Math.hypot(n.pos.x - P.x, n.pos.z - P.z);
+    if (d < 2.4 + G.player.radius && d < bd) { bd = d; best = { npc: n, label: 'Reden mit ' + n.name }; }
+  }
+  return best;
+}
+function useInteract(i) {
+  if (i.npc) {
+    const id = i.npc.id, q = G.q;
+    if (q && !q.done && q.def.talk && q.def.talk(G, q, id)) return;
+    const ch = i.npc.chatter; if (!ch.length) return;
+    let line = ch[i.npc.ci++ % ch.length]; if (typeof line === 'function') line = line();
+    G.say([[id, line]]);
+  } else i.use();
+}
+
+// ---------------- Hauptschleife ----------------
+let last = performance.now(), saveT = 0, cullT = 0, manual = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!manual) tick(dt, now / 1000, true);
+}
+let bodyPlay = null, bodyLock = null;
+function tick(dt, t, render) {
+  const pl = state === 'play', lk = !!G.lockInput;
+  if (pl !== bodyPlay) { bodyPlay = pl; document.body.classList.toggle('playing', pl); if (!pl && touch) touch.release(); }
+  if (lk !== bodyLock) { bodyLock = lk; document.body.classList.toggle('locked', lk); if (lk && touch) touch.release(); }
+  if (state === 'play') updateGame(dt);
+  else if (state === 'title' || state === 'create') titleCamera(dt, t);
+  // NPCs auch im Titelbild bewegen
+  if (state === 'title' || state === 'create') for (const id in G.npcs) G.npcs[id].update(dt);
+  world.update(dt, camera.position);
+  fx.update(dt, camera.position);
+  // Sonne folgt
+  const P = G.player.pos;
+  sun.position.set(P.x + G.sunDir.x * 90, P.y + G.sunDir.y * 90, P.z + G.sunDir.z * 90);
+  sun.target.position.set(P.x, P.y, P.z); sun.target.updateMatrixWorld();
+  if (render) renderer.render(scene, camera);
+  pressed.clear();
+}
+function updateGame(dt) {
+  G.time += dt; G.stats.time += dt;
+  let gdt = dt;
+  if (G.hitStop > 0) { G.hitStop -= dt; gdt = dt * 0.08; }
+  for (let i = G.timers.length - 1; i >= 0; i--) { const tm = G.timers[i]; tm.t -= dt; if (tm.t <= 0) { G.timers.splice(i, 1); tm.fn(); } }
+  // Dialog / Minispiel
+  if (dlg.cur) {
+    if (dlg.shown < dlg.full.length) { dlg.shown = Math.min(dlg.full.length, dlg.shown + dt * 70); $('#dTxt').textContent = dlg.full.slice(0, Math.floor(dlg.shown)); }
+    if (hit('KeyE', 'Space', 'Enter', 'M0')) { advanceDialog(); pressed.clear(); }
+  } else if (miniOn) {
+    miniOn.t += dt;
+    const p = Math.abs(((miniOn.t * miniOn.speed) % 2) - 1);
+    $('#mNeedle').style.left = p * 100 + '%';
+    if (hit('KeyE', 'Space', 'M0')) { stopMini(); pressed.clear(); }
+  }
+  updateLock();
+  // Eingabe
+  let f = (down('KeyW') ? 1 : 0) - (down('KeyS') ? 1 : 0), r = (down('KeyD') ? 1 : 0) - (down('KeyA') ? 1 : 0);
+  const st = touch && touch.move();
+  if (st) { f = -st.y; r = st.x; }
+  let mx = Math.sin(camYaw) * f + -Math.cos(camYaw) * r, mz = Math.cos(camYaw) * f + Math.sin(camYaw) * r;
+  const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+  const free = !G.lockInput;
+  const inp = {
+    move: { x: mx, z: mz }, sprint: down('ShiftLeft', 'ShiftRight') || (!!st && st.mag > 0.92),
+    light: free && hit('M0', 'KeyJ'), heavy: free && hit('M2', 'KeyK'), roll: free && hit('Space'),
+    block: free && down('KeyQ', 'KeyL', 'M1'), throw: free && hit('KeyF'), rage: free && hit('KeyR'),
+    camYaw, camPitch: -camPitch + 0.2,
+  };
+  // Interaktion
+  const it = free ? findInteract() : null;
+  const pr = $('#prompt');
+  if (it) { pr.style.display = 'block'; $('#promptT').textContent = it.label; if (hit('KeyE')) useInteract(it); } else pr.style.display = 'none';
+  if (touch && touch.on) { const tu = $('#tUse'); if (it) { if (tu.textContent !== it.label) tu.textContent = it.label; tu.style.display = 'flex'; } else tu.style.display = 'none'; }
+  G.player.update(gdt, inp);
+  for (const e of G.enemies) e.update(gdt);
+  for (let i = G.enemies.length - 1; i >= 0; i--) if (G.enemies[i].remove) { G.enemies[i].dispose(); G.enemies.splice(i, 1); }
+  for (const id in G.npcs) G.npcs[id].update(gdt);
+  for (const p of G.projectiles) p.update(gdt);
+  G.projectiles = G.projectiles.filter((p) => p.alive);
+  for (const f2 of G.foods) f2.update(gdt);
+  G.foods = G.foods.filter((f2) => f2.alive);
+  // Sammelobjekte
+  const P = G.player;
+  for (const c of G.collect) {
+    if (c.got) continue;
+    c.c.orb.position.y = 1.3 + Math.sin(G.time * 2 + c.i) * 0.12; c.c.orb.rotation.y += dt * 2;
+    if (Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 1.4 + P.radius) {
+      c.got = true; c.c.g.visible = false; G.runes.push(c.i);
+      fx.sparkle(new THREE.Vector3(c.x, heightAt(c.x, c.z) + 1, c.z), '#ffd34d', 30); G.snd.pickup();
+      G.addRuhm(12, `Verborgener Runenstein (${G.runes.length}/${HIDDEN_RUNES.length})`);
+      save();
+    }
+  }
+  if (G.q && !G.q.done && G.q.def.update) G.q.def.update(G, G.q, gdt);
+  updateAmbient(dt);
+  updateCamera(dt);
+  updateHUD(dt);
+  // Ressourcen sparen: Figuren weit weg ausblenden
+  cullT -= dt;
+  if (cullT <= 0) {
+    cullT = 0.25; const cx = camera.position.x, cz = camera.position.z;
+    for (const e of G.enemies) e.model.root.visible = Math.hypot(e.pos.x - cx, e.pos.z - cz) < (e.isBoss ? 220 : 110);
+    for (const id in G.npcs) { const n = G.npcs[id]; n.model.root.visible = Math.hypot(n.pos.x - cx, n.pos.z - cz) < 110; }
+  }
+  saveT += dt; if (saveT > 25) { saveT = 0; save(); }
+  if (G.bossE && !G.bossE.alive) G.boss(null);
+}
+
+boot().catch((e) => { console.error(e); $('#loadtxt').textContent = 'Fehler beim Laden: ' + e.message; });
+
+// Testhilfe (nur mit ?debug in der Adresse)
+if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };
