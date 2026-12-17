@@ -209,6 +209,59 @@ mit Ausrüstung und Inventar (Version 11). Die Liebesgeschichte mit einer Figur
 Heldin, düster-romantisch, aber nicht explizit; Tobis Eigenschaften fragen wir
 dann bei ihm ab.
 
+## Ein Spielstand auf allen Geräten (Version 5, 17.12.2026)
+
+> Tobi, 17.12.2026: *„Lass machen dass sie sowohl auf Handy, ipad und Laptop
+> zocken kann und es ein spielstand ist der sich zwischen den Geräten
+> synchronisiert“* – gewählt: *„Dein Supabase“* (neue Tabelle in seinem Projekt,
+> Gerät einmal mit einem geheimen Code verbinden, danach gleicht es von selbst
+> ab, offline spielt sie weiter, keine Anmeldung für Amy).
+
+**Vorher** lag der Spielstand nur im Browser des einen Geräts.
+
+**Jetzt** (`js/sync.js`, `js/main.js`, `index.html`):
+- Jedes Gerät bekommt beim ersten Speichern einen Code aus 12 Zeichen (ohne
+  I, O, 0, 1, z. B. `K7QM-XR4P-2HTB`). Nach jedem Speichern wird der Stand nach
+  2,5 s hochgeladen, beim Start, beim Zurückkommen in die App und wenn das Netz
+  wiederkommt wird abgeglichen. Ohne Netz geht alles weiter wie bisher, im
+  Titel steht dann „gerade kein Netz, wird später abgeglichen“.
+- Titel und Pause: **„Auf allen Geräten spielen“** zeigt den Code, „Link an ein
+  anderes Gerät schicken“ (Teilen-Menü oder Kopieren, Link `…/Saga/#code=…`) und
+  ein Feld, um einen Code von einem anderen Gerät einzugeben. Wer den Link
+  öffnet, hat sofort dieselbe Saga.
+- **Wer gewinnt:** Fortschritt (vollendet, Kapitel, Aufgabe, Ruhm, Spielzeit;
+  `rang()` in `js/sync.js`). Eine bewusst neu begonnene Saga ersetzt die alte
+  überall (`gen` = Beginn der Saga); darum fragt „Neue Saga beginnen“ jetzt
+  vorher nach. Gibt man einen Code ein und auf beiden Seiten liegt eine andere
+  Saga, fragt das Spiel, welche bleiben soll. Ist ein anderes Gerät weiter,
+  während man spielt, fragt es „Dort weiterspielen?“.
+- **iPhone/iPad:** Die App auf dem Home-Bildschirm hat einen eigenen Speicher,
+  getrennt von Safari. Darum fragt die frisch installierte App beim ersten Start
+  nach dem Code, und das Installations-Pop-up zeigt den Code gleich mit an.
+- Alte Spielstände (ohne `gen`) laden weiter und bekommen beim Start einen Code.
+
+**Server** (Tobis Supabase „Finanzdienste's Project“, EU, Migration
+`saga_spielstaende`; Abschrift in `supabase/saga_spielstaende.sql`): Tabelle
+`public.saga_spielstaende` (RLS an, keine Richtlinien, für `anon` gesperrt),
+gespeichert wird nur die SHA-256 des Codes. Zugriff nur über
+`saga_laden(code)` und `saga_speichern(code, daten, gen, rang, fassung)`, die
+die Regel oben auf dem Server prüfen. In `alt` bleibt der Stand vor der letzten
+neu begonnenen Saga (zum Zurückholen von Hand). Höchstens 2000 Codes, 32 KB je
+Stand. Der öffentliche Schlüssel im Code ist der „publishable key“; er erlaubt
+nur diese zwei Funktionen.
+
+**Warum so:** Keine Anmeldung für Amy, wie in Tobis anderen Apps über einen
+geheimen Code und Funktionen statt Tabellenzugriff. „Fortschritt gewinnt“ statt
+„zuletzt gespeichert gewinnt“, damit ein altes Gerät mit falscher Uhr oder
+ohne Netz nie Fortschritt überschreibt.
+
+**Geprüft:** `tests/spiel.test.mjs`, „Auf allen Geräten: …“ (zwei Tests mit
+nachgebauten Supabase-Funktionen: Laptop spielt, Handy holt per Link, das
+weitere Gerät gewinnt, ohne Netz weiter, Rückfrage vor neuer Saga, Code
+eingeben mit Auswahl). Alle anderen Tests sperren Supabase, damit nie in die
+echte Tabelle geschrieben wird. Die Funktionen selbst am 17.12.2026 einmal mit
+einem Test-Code gegen den echten Server geprüft (danach gelöscht).
+
 ## Dateien
 
 - `index.html` – Oberfläche (Titel, Figurenbauer, Installations-Pop-up, HUD, Dialoge, Menüs)
@@ -217,6 +270,8 @@ dann bei ihm ab.
 - `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn), Waffen, Schiff, Requisiten, `HERO_STAGE`
 - `js/entities.js` – Heldin, Gegnertypen `ETYPES` mit KI, NPCs, Geschosse, Essen
 - `js/quests.js` – alle Kapitel, Aufgaben und Dialoge, NPCs je Kapitel
+- `js/sync.js` – Abgleich des Spielstands über Supabase (Code, Regel „Fortschritt gewinnt“)
+- `supabase/saga_spielstaende.sql` – Abschrift von Tabelle und Funktionen auf dem Server
 - `js/touch.js` – Handy-Steuerung (Stick, Wischen, Knöpfe) und Hinweise in Handy-Sprache
 - `js/fx.js`, `js/audio.js` – Effekte (Funken, Schwungspuren, Trefferblitze, Druckwellen) und Klänge (alles erzeugt, keine Dateien)
 - `sw.js` – Service Worker: erst Netz, dann Vorrat
@@ -240,7 +295,9 @@ Websitedaten löscht, privat surft, einen anderen Browser nimmt oder – auf dem
 iPhone – die Seite 7 Tage nicht öffnet, ohne dass sie auf dem Home-Bildschirm
 liegt. **Darum:** Link öffnen, „Zum Home-Bildschirm“. Seit Version 3 bittet das
 Spiel beim Start einer Saga zusätzlich um dauerhaften Speicher
-(`navigator.storage.persist()` in `askPersist`, `js/main.js`).
+(`navigator.storage.persist()` in `askPersist`, `js/main.js`). Seit Version 5
+liegt eine Kopie außerdem in Tobis Supabase (siehe „Ein Spielstand auf allen
+Geräten“); geht der Speicher im Browser verloren, holt der Code die Saga zurück.
 
 ## Ändern und ausliefern
 
@@ -279,7 +336,7 @@ und bekommt unten einen eigenen Abschnitt.
 |---|---|---|
 | 3 | Echte Animationen (Gelenke, weiche Übergänge, Zopf/Umhang), Wucht im Kampf (Trefferstopp, Wackeln, Funken, Zeitlupe) | erledigt |
 | 4 | Hühner-Fix, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen (Tobis Rückmeldungen vom 17.12., vorgezogen) | erledigt |
-| 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | offen |
 | 7 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
 | 8 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
@@ -302,6 +359,10 @@ Bekannt:
   Test-Browser angesehen, nicht im flüssigen Spiel auf einem Gerät.
 - Die Installationsschritte (Version 4) sind nach den Menüs der Browser
   geschrieben, aber auf keinem echten iPhone oder Android-Handy durchgetippt.
+- Der Abgleich (Version 5) ist nur gegen nachgebaute Funktionen im Test und
+  einmal mit `curl` gegen den echten Server geprüft, nicht zwischen zwei echten
+  Geräten. Zusammenführen gibt es nicht: Spielt Amy auf zwei Geräten
+  gleichzeitig ohne Netz, gilt am Ende der Stand mit mehr Fortschritt.
 - Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
@@ -310,3 +371,4 @@ Bekannt:
 - **2** (17.12.2026): Handy-Steuerung; erste Fassung in diesem Repo.
 - **3** (17.12.2026): Figuren mit Gelenken und echten Bewegungen, Wucht im Kampf, Bitte um dauerhaften Speicher.
 - **4** (17.12.2026): Hühnerjagd repariert, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen als Voreinstellung.
+- **5** (17.12.2026): ein Spielstand auf allen Geräten (Supabase), Rückfrage vor neuer Saga, Maus wird in der Pause freigegeben.

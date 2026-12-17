@@ -8,10 +8,11 @@ import { CHAPTERS, QUESTS, SKIP_TEXT, setupNPCs, NAMES, HIDDEN_RUNES, LOG_PILES,
 import { HERO_STAGE, buildCollectible, buildLogPile } from './models.js';
 import { clamp, lerp, angDiff, fmtM } from './util.js';
 import { initTouch, touchText } from './touch.js';
+import { Sync, normCode, zeigeCode, weiter } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 4;
+export const FASSUNG = 5;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
@@ -40,7 +41,7 @@ const G = {
   // Trefferstopp: das Spiel hält kurz an, damit der Schlag Gewicht hat
   stop(t) { this.hitStop = Math.max(this.hitStop, t); },
   lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
-  ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, name: 'Amy', look: { ...AMY }, runes: [], done: false, onIsland: false,
+  ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, gen: 0, name: 'Amy', look: { ...AMY }, runes: [], done: false, onIsland: false,
 };
 G.snd = new Sound();
 
@@ -85,7 +86,31 @@ async function boot() {
   try { if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('nosw')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) {}
   showTitle();
   maybeInstall();
+  startSync();
   requestAnimationFrame(frame);
+}
+// Abgleich beim Start, beim Zurückkommen in die App und wenn das Netz wiederkommt
+async function startSync() {
+  syncInfo();
+  const m = location.hash.match(/code=([A-Za-z0-9-]+)/);
+  if (m) {
+    history.replaceState(null, '', location.pathname + location.search);
+    const c = normCode(m[1]);
+    if (c && c !== sync.code) {
+      if (!sync.code && !loadSave()) { sync.code = c; }
+      else { openSync(); $('#syncIn').value = zeigeCode(c); await verbinden(c, true); }
+    }
+  } else if (isStandalone() && !sync.code && !loadSave() && !localStorage.getItem('saga-sync-gefragt')) {
+    // frisch installierte App (eigener Speicher auf dem iPhone): nach dem Code fragen
+    localStorage.setItem('saga-sync-gefragt', '1');
+    openSync('Hast du schon auf einem anderen Gerät gespielt? Dann gib unten den Code von dort ein.');
+  }
+  // alter Spielstand ohne Code (vor Version 5): jetzt einen Code bekommen und hochladen
+  if (sync.aktiv && loadSave()) sync.sichereCode();
+  await sync.abgleichen();
+  addEventListener('online', () => sync.abgleichen());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (state === 'play') save(); sync.jetzt(); } else sync.abgleichen(); });
+  setInterval(() => { if (sync.offen || sync.status === 'offline') sync.abgleichen(); }, 60000);
 }
 
 function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
@@ -417,12 +442,92 @@ function freeRoam() {
 
 // ---------------- Speichern ----------------
 let memSave = null;
-function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done }; }
+// gen: wann diese Saga begonnen wurde (neuere Saga ersetzt die alte auf allen Geräten), alte Spielstände: 0
+function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done, gen: G.gen || 0 }; }
 // Browser um dauerhaften Speicher bitten, damit der Spielstand nicht weggeräumt wird
 let persistAsked = false;
 function askPersist() { if (persistAsked) return; persistAsked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {} }
-function save() { memSave = saveData(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(memSave)); } catch (e) {} }
+function save() { memSave = saveData(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(memSave)); } catch (e) {} sync.gespeichert(); }
+function writeSave(s) { memSave = s; try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) {} }
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); if (s) return JSON.parse(s); } catch (e) {} return memSave; }
+
+// ---------------- Auf allen Geräten (Abgleich über Supabase) ----------------
+const sync = new Sync({ lesen: loadSave, fassung: FASSUNG, neuerStand: (w, ablehnen) => neuerStand(w, ablehnen) });
+G.sync = sync;
+const kurz = (s) => (s ? (s.done ? `${s.name} · Saga vollendet` : `${s.name} · Kapitel ${s.ch}: ${CHAPTERS[s.ch] ? CHAPTERS[s.ch].title : ''}`) : '');
+// Fragefenster mit mehreren Knöpfen; liefert die Nummer des gedrückten Knopfs
+function frage(titel, text, knoepfe) {
+  return new Promise((ok) => {
+    $('#frageH').textContent = titel; $('#frageT').textContent = text;
+    const b = $('#frageB'); b.innerHTML = '';
+    knoepfe.forEach((k, i) => {
+      const e = document.createElement('button'); e.className = 'btn' + (i === 0 ? ' main' : ''); e.textContent = k;
+      e.onclick = () => { $('#frage').classList.remove('on'); ok(i); }; b.appendChild(e);
+    });
+    $('#frage').classList.add('on');
+  });
+}
+// ein anderes Gerät ist weiter
+async function neuerStand(w, ablehnen) {
+  if (state === 'title' || state === 'loading' || state === 'create') {
+    writeSave(w);
+    if (state === 'title') { showTitle(); G.toast('Spielstand vom anderen Gerät geholt: ' + kurz(w)); }
+    syncInfo();
+    return;
+  }
+  const i = await frage('Auf einem anderen Gerät bist du weiter', `Dort steht: ${kurz(w)}. Dort weiterspielen? Was du hier seit dem letzten Abgleich gespielt hast, fällt dann weg.`, ['Dort weiterspielen', 'Hier bleiben']);
+  if (i === 0) { writeSave(w); suppressPause = true; location.reload(); }
+  else ablehnen();
+}
+function syncInfo() {
+  const el = $('#syncInfo'); if (!el) return;
+  const c = sync.code;
+  if (!sync.aktiv) el.textContent = 'Abgleich ist aus';
+  else if (!c) el.textContent = 'Handy, iPad und Laptop mit einem Spielstand';
+  else if (sync.status === 'offline') el.textContent = `Code ${zeigeCode(c)} · gerade kein Netz, wird später abgeglichen`;
+  else if (sync.zuletzt) el.textContent = `Code ${zeigeCode(c)} · abgeglichen ${new Date(sync.zuletzt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+  else el.textContent = `Code ${zeigeCode(c)}`;
+  if ($('#sync').classList.contains('on')) syncDialog();
+}
+sync.onStatus = () => syncInfo();
+const syncLink = (c) => location.origin + location.pathname + '#code=' + c;
+function syncDialog() {
+  const c = sync.sichereCode();
+  $('#syncCode').textContent = zeigeCode(c);
+  $('#syncLink').textContent = syncLink(c);
+  $('#syncStand').textContent = sync.status === 'offline' ? 'Gerade kein Netz – abgeglichen wird, sobald es wieder da ist.' : sync.zuletzt ? 'Zuletzt abgeglichen: ' + new Date(sync.zuletzt).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'Noch nicht abgeglichen';
+}
+function openSync(msg = '') { syncDialog(); $('#syncMsg').textContent = msg; $('#sync').classList.add('on'); }
+// anderen Code auf diesem Gerät nutzen; bei zwei verschiedenen Sagas wird gefragt
+async function verbinden(code, still = false) {
+  const msg = (t) => { $('#syncMsg').textContent = t; };
+  if (!code) { msg('Der Code hat 12 Zeichen, zum Beispiel K7QM-XR4P-2HTB.'); return false; }
+  if (code === sync.code) { msg('Dieses Gerät nutzt den Code schon.'); return true; }
+  let wolke;
+  try { msg('Verbinde …'); wolke = await sync.pruefen(code); } catch (e) { msg('Kein Netz. Versuch es gleich noch einmal.'); return false; }
+  const lokal = loadSave();
+  if (!wolke) {
+    if (!still) { const i = await frage('Unter diesem Code ist noch keine Saga', 'Trotzdem verbinden? Dann wird die Saga von diesem Gerät dort gespeichert.', ['Verbinden', 'Abbrechen']); if (i) { msg(''); return false; } }
+    sync.code = code; await sync.jetzt(true); msg('Verbunden.'); syncInfo(); return true;
+  }
+  // gleiche Saga (gleicher Beginn, gleicher Name): Fortschritt entscheidet; sonst fragen
+  let nimmWolke = !lokal || weiter(wolke, lokal);
+  if (lokal && ((lokal.gen || 0) !== (wolke.gen || 0) || lokal.name !== wolke.name)) {
+    const i = await frage('Welche Saga willst du behalten?', `Unter dem Code: ${kurz(wolke)}. Auf diesem Gerät: ${kurz(lokal)}. Die andere wird ersetzt.`, ['Die unter dem Code', 'Die von diesem Gerät', 'Abbrechen']);
+    if (i === 2) { msg(''); return false; }
+    nimmWolke = i === 0;
+    if (!nimmWolke) { lokal.gen = Date.now(); writeSave(lokal); if (state !== 'title') G.gen = lokal.gen; }
+  }
+  sync.code = code;
+  if (nimmWolke) {
+    writeSave(wolke);
+    if (state !== 'title') { suppressPause = true; location.reload(); return true; }
+    showTitle();
+    msg('Verbunden. Saga geholt: ' + kurz(wolke));
+  } else { await sync.jetzt(true); msg('Verbunden. Die Saga von diesem Gerät gilt jetzt überall.'); }
+  syncInfo();
+  return true;
+}
 try { window.claude?.hot?.snapshot(() => (state === 'play' || state === 'pause' ? { save: saveData() } : { save: loadSave() })); } catch (e) {}
 const hotStart = (data) => { if (data && data.save) memSave = data.save; };
 try { if (window.claude?.hot?.ready) window.claude.hot.ready(hotStart); else hotStart(window.claude?.hot?.data); } catch (e) {}
@@ -507,8 +612,24 @@ function showTitle() {
   G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], 2.6);
 }
 function bindUI() {
-  $('#bNew').onclick = () => { G.snd.init(); openCreate(); };
-  $('#bNew2').onclick = () => { $('#end').classList.remove('on'); openCreate(); };
+  // eine neue Saga ersetzt die alte – auch auf den anderen Geräten, darum erst fragen
+  const neuFragen = async () => {
+    const s = loadSave(); if (!s) return true;
+    const i = await frage('Neue Saga beginnen?', `Deine Saga „${kurz(s)}“ wird ersetzt${sync.code ? ', auch auf deinen anderen Geräten' : ''}.`, ['Ja, neu beginnen', 'Abbrechen']);
+    return i === 0;
+  };
+  $('#bNew').onclick = async () => { G.snd.init(); if (await neuFragen()) openCreate(); };
+  $('#bNew2').onclick = async () => { if (await neuFragen()) { $('#end').classList.remove('on'); openCreate(); } };
+  $('#bSync').onclick = () => openSync();
+  $('#bSync2').onclick = () => openSync();
+  $('#syncZu').onclick = () => $('#sync').classList.remove('on');
+  $('#syncGo').onclick = () => verbinden(normCode($('#syncIn').value));
+  $('#syncIn').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') verbinden(normCode($('#syncIn').value)); };
+  $('#syncTeilen').onclick = async () => {
+    const url = syncLink(sync.sichereCode());
+    try { if (navigator.share) { await navigator.share({ title: 'Saga der Schildmaid', text: 'Meine Saga – auf diesem Gerät weiterspielen:', url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(url); $('#syncMsg').textContent = 'Link kopiert. Schick ihn dir selbst, z. B. per Nachricht, und öffne ihn auf dem anderen Gerät.'; } catch (e) { $('#syncMsg').textContent = 'Schreib dir den Code oben ab und gib ihn auf dem anderen Gerät ein.'; }
+  };
   $('#bCont').onclick = () => { G.snd.init(); askPersist(); continueGame(); };
   $('#bHelp').onclick = () => { $('#help').classList.add('on'); };
   $('#bInstall').onclick = () => openInstall();
@@ -610,7 +731,7 @@ function installHow() {
   const share = '<span class="sym">⬆︎ Teilen</span>';
   if (inApp) return `<p>Du hast den Link in einer anderen App geöffnet. Tippe oben auf <span class="sym">⋯</span> und wähle <b>„In ${ios ? 'Safari' : 'Chrome'} öffnen“</b>. Dann siehst du hier, wie es weitergeht.</p>`;
   if (ios && /CriOS|FxiOS|EdgiOS/.test(ua)) return `<ol><li>Tippe auf ${share} (oben rechts neben der Adresse).</li><li>Wähle <b>„Zum Home-Bildschirm“</b>.</li><li>Tippe auf <b>„Hinzufügen“</b>.</li></ol>`;
-  if (ios) return `<ol><li>Tippe unten ${ipad ? 'oder oben rechts ' : ''}auf ${share}. Siehst du es nicht, tippe zuerst auf <span class="sym">⋯</span>.</li><li>Scrolle etwas und wähle <b>„Zum Home-Bildschirm“</b>.</li><li>Tippe oben rechts auf <b>„Hinzufügen“</b>.</li></ol><p class="klein">Starte die Saga danach immer über das Symbol auf dem Home-Bildschirm, nicht über Safari. Nur dann bleibt dein Spielstand sicher.</p>`;
+  if (ios) return `<ol><li>Tippe unten ${ipad ? 'oder oben rechts ' : ''}auf ${share}. Siehst du es nicht, tippe zuerst auf <span class="sym">⋯</span>.</li><li>Scrolle etwas und wähle <b>„Zum Home-Bildschirm“</b>.</li><li>Tippe oben rechts auf <b>„Hinzufügen“</b>.</li></ol><p class="klein">Starte die Saga danach immer über das Symbol auf dem Home-Bildschirm, nicht über Safari. Nur dann bleibt dein Spielstand sicher.</p>${sync.code && loadSave() ? `<p class="klein">Die App hat ihren eigenen Speicher. Falls deine Saga dort fehlt: in der App auf „Auf allen Geräten spielen“ tippen und diesen Code eingeben: <b>${zeigeCode(sync.code)}</b></p>` : ''}`;
   if (/SamsungBrowser/.test(ua)) return `<ol><li>Tippe unten auf <span class="sym">≡</span>.</li><li>Wähle <b>„Seite hinzufügen zu“</b> → <b>„Startbildschirm“</b>.</li></ol>`;
   if (/Android/.test(ua)) return installEvt ? '<p>Tippe auf „Jetzt installieren“.</p>' : `<ol><li>Tippe oben rechts auf <span class="sym">⋮</span>.</li><li>Wähle <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b>.</li></ol>`;
   if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Edg/.test(ua)) return `<ol><li>Oben im Menü <b>Ablage</b> öffnen.</li><li><b>„Zum Dock hinzufügen“</b> wählen.</li></ol>`;
@@ -644,7 +765,7 @@ function beginPlay() {
 function newGame() {
   G.name = ($('#nameIn').value || '').trim() || SUGG[0];
   $('#create').classList.remove('on'); leaveCreate();
-  Object.assign(G, { ruhm: 0, chRuhm: 0, qi: 0, runes: [], done: false, stats: { kills: 0, time: 0, deaths: 0 }, time: 0 });
+  Object.assign(G, { ruhm: 0, chRuhm: 0, qi: 0, runes: [], done: false, stats: { kills: 0, time: 0, deaths: 0 }, time: 0, gen: Date.now() });
   G.q = null; dlg.queue = []; dlg.cur = null;
   setupChapter(1, 0);
   G.player.place(PL.spawn[0], PL.spawn[1] + 1, Math.PI); camYaw = Math.PI; camPitch = 0.22;
@@ -654,7 +775,7 @@ function newGame() {
 }
 function continueGame() {
   const s = loadSave(); if (!s) return;
-  Object.assign(G, { name: s.name, look: s.look, ruhm: s.ruhm, chRuhm: s.chRuhm, qi: s.qi, runes: s.runes || [], stats: s.stats || { kills: 0, time: 0, deaths: 0 }, done: !!s.done });
+  Object.assign(G, { name: s.name, look: s.look || { hair: 'blond', skin: '#eac0a0' }, ruhm: s.ruhm, chRuhm: s.chRuhm, qi: s.qi, runes: s.runes || [], stats: s.stats || { kills: 0, time: 0, deaths: 0 }, done: !!s.done, gen: s.gen || 0 });
   dlg.queue = []; dlg.cur = null;
   $('#title').classList.remove('on');
   const prog = s.chRuhm / CHAPTERS[s.ch].goal;
@@ -668,6 +789,8 @@ function continueGame() {
 function openPause() {
   if (state !== 'play') return;
   state = 'pause'; save();
+  // Maus freigeben, sonst landen Klicks im Menü beim Spielbild
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) {}
   $('#pMeta').textContent = `${G.name} · Kapitel ${G.chapter} · ${fmtM(G.player.h)} · Verborgene Runen ${G.runes.length}/${HIDDEN_RUNES.length}`;
   $('#pause').classList.add('on');
 }
@@ -920,4 +1043,4 @@ function updateGame(dt) {
 boot().catch((e) => { console.error(e); $('#loadtxt').textContent = 'Fehler beim Laden: ' + e.message; });
 
 // Testhilfe (nur mit ?debug in der Adresse)
-if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };
+if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, save: () => save(), openPause: () => openPause(), run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };

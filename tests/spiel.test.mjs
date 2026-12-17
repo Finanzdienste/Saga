@@ -13,11 +13,20 @@ import { chromium } from 'playwright';
 import { starteStatisch } from './statisch.mjs';
 
 const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const WOLKE = 'https://vjyohppohmvhhxgwouti.supabase.co/**';
 let statisch, browser;
 
 before(async () => {
   statisch = await starteStatisch();
   browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ARGS });
+  // Tests schreiben nie in Tobis echtes Supabase: ohne { netz: true } ist es gesperrt
+  const neu = browser.newContext.bind(browser);
+  browser.newContext = async (o = {}) => {
+    const { netz, ...rest } = o;
+    const k = await neu(rest);
+    if (!netz) await k.route(WOLKE, (r) => r.abort());
+    return k;
+  };
 });
 after(async () => { await browser?.close(); await statisch?.schliessen(); });
 
@@ -356,4 +365,122 @@ test('Installieren: Pop-up erklärt es auf dem Handy, Später schließt, „Nich
   assert.ok(!(await s2.seite.isVisible('#inst')), 'am Laptop kein Pop-up von selbst');
   assert.ok(await s2.seite.isVisible('#bInstall'), 'aber der Knopf im Titel ist da');
   await k2.close();
+});
+
+// Nachbau der zwei Supabase-Funktionen (saga_laden, saga_speichern) mit derselben Regel
+function wolkeAttrappe() {
+  const db = new Map(), log = [];
+  let offline = false;
+  const kopf = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+  const antwort = (route, status, body) => route.fulfill({ status, headers: { ...kopf, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const handler = async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: kopf });
+    if (offline) return route.abort();
+    const name = req.url().split('/rpc/')[1];
+    const b = JSON.parse(req.postData() || '{}');
+    log.push(name);
+    if (!/^[A-HJ-NP-Z2-9]{12}$/.test(b.p_code || '')) return antwort(route, 400, { code: '22023' });
+    const r = db.get(b.p_code);
+    if (name === 'saga_laden') return antwort(route, 200, r ? { daten: r.daten, gen: r.gen, rang: r.rang } : null);
+    if (!r || b.p_gen > r.gen || (b.p_gen === r.gen && b.p_rang >= r.rang)) {
+      db.set(b.p_code, { daten: b.p_daten, gen: b.p_gen, rang: b.p_rang });
+      return antwort(route, 200, { angenommen: true, gen: b.p_gen, rang: b.p_rang });
+    }
+    return antwort(route, 200, { angenommen: false, daten: r.daten, gen: r.gen, rang: r.rang });
+  };
+  return { db, log, handler, set offline(v) { offline = v; } };
+}
+
+test('Auf allen Geräten: Laptop spielt, Handy holt per Link die Saga, der Weitere gewinnt, ohne Netz geht es weiter', async () => {
+  // Tobi, 17.12.2026: „Lass machen dass sie sowohl auf Handy, ipad und Laptop zocken kann und es ein spielstand ist der sich zwischen den Geräten synchronisiert“
+  const wolke = wolkeAttrappe();
+  // Laptop: neue Saga, erste Aufgabe
+  const kA = await browser.newContext({ viewport: { width: 1280, height: 720 }, netz: true });
+  await kA.route(WOLKE, wolke.handler);
+  const A = await neueSeite(kA);
+  await A.seite.click('#bNew');
+  await A.seite.fill('#nameIn', 'Wolkenheldin');
+  await A.seite.click('#bStart');
+  await weiterKlicken(A.seite);
+  await A.seite.evaluate(() => { const s = window.__saga, n = s.G.npcs.torvald; s.G.player.place(n.pos.x + Math.sin(n.yaw) * 1.6, n.pos.z + Math.cos(n.yaw) * 1.6, 0); s.run(5); s.run(1, 1 / 30, ['KeyE']); });
+  await weiterKlicken(A.seite);
+  await A.seite.evaluate(() => window.__saga.run(90));
+  await A.seite.evaluate(() => window.__saga.G.sync.jetzt(true));
+  const code = await A.seite.evaluate(() => window.__saga.G.sync.code);
+  assert.match(code, /^[A-HJ-NP-Z2-9]{12}$/, 'Gerät hat einen Code bekommen');
+  assert.equal(wolke.db.get(code).daten.name, 'Wolkenheldin', 'Spielstand liegt in der Wolke');
+  assert.equal(wolke.db.get(code).daten.qi, 1);
+
+  // Handy: Link mit Code öffnen, Saga ist da
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const kB = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: iphone, netz: true });
+  await kB.route(WOLKE, wolke.handler);
+  const B = await neueSeite(kB, `?debug#code=${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`);
+  await B.seite.waitForFunction(() => /Wolkenheldin · Kapitel 1/.test(document.getElementById('contInfo').textContent), null, { timeout: 15000 });
+  assert.equal(await B.seite.evaluate(() => location.hash), '', 'Code aus der Adresse entfernt');
+  assert.equal(await B.seite.evaluate(() => window.__saga.G.sync.code), code);
+  await B.seite.tap('#instLater');
+  await B.seite.tap('#bCont');
+  await B.seite.evaluate(() => window.__saga.run(30));
+  assert.equal(await B.seite.evaluate(() => window.__saga.G.q.def.id), 'puppen', 'Handy macht an derselben Stelle weiter');
+  // Handy kommt weiter
+  const ruhmB = await B.seite.evaluate(async () => { const s = window.__saga, G = s.G; G.ruhm += 40; G.stats.time += 300; s.save(); await G.sync.jetzt(true); return G.ruhm; });
+  assert.equal(wolke.db.get(code).daten.ruhm, ruhmB);
+
+  // Laptop: neu geladen holt den weiteren Stand vom Handy
+  await A.seite.reload();
+  await A.seite.waitForFunction(() => document.getElementById('load').style.display === 'none', null, { timeout: 120000 });
+  await A.seite.waitForFunction((r) => (JSON.parse(localStorage.getItem('saga-schildmaid-v1')) || {}).ruhm === r, ruhmB, { timeout: 15000 });
+  assert.match(await A.seite.textContent('#syncInfo'), new RegExp(`Code ${code.slice(0, 4)}-`));
+
+  // ohne Netz: weiterspielen, kein Fehler, später wird hochgeladen
+  wolke.offline = true;
+  await A.seite.click('#bCont');
+  await weiterKlicken(A.seite);
+  await A.seite.evaluate(async () => { const s = window.__saga, G = s.G; G.ruhm += 25; G.stats.time += 100; s.save(); await G.sync.jetzt(true); });
+  assert.equal(await A.seite.evaluate(() => window.__saga.G.sync.status), 'offline');
+  wolke.offline = false;
+  await A.seite.evaluate(async () => { await window.__saga.G.sync.abgleichen(); });
+  assert.equal(wolke.db.get(code).daten.ruhm, ruhmB + 25, 'nach dem Netz hochgeladen');
+
+  // neue Saga nur nach Rückfrage
+  await A.seite.evaluate(() => window.__saga.openPause());
+  await A.seite.click('#bTitle');
+  await A.seite.click('#bNew');
+  assert.ok(await A.seite.isVisible('#frage'), 'fragt vor dem Ersetzen');
+  await A.seite.click('#frageB .btn:nth-child(2)');
+  assert.ok(!(await A.seite.isVisible('#create')), 'Abbrechen lässt die Saga stehen');
+
+  assert.deepEqual(A.fehler, []);
+  assert.deepEqual(B.fehler, []);
+  await kA.close(); await kB.close();
+});
+
+test('Auf allen Geräten: Code eingeben, bei zwei verschiedenen Sagas wird gefragt', async () => {
+  const wolke = wolkeAttrappe();
+  wolke.db.set('K7QMXR4P2HTB', { daten: { v: 1, name: 'Wolkenamy', look: { hair: 'kastanie', skin: '#f3d3bd' }, ch: 3, qi: 2, ruhm: 300, chRuhm: 40, runes: [], stats: { kills: 9, time: 2000, deaths: 1 }, done: false, gen: 1000 }, gen: 1000, rang: 3e14 });
+  const k = await browser.newContext({ viewport: { width: 1280, height: 720 }, netz: true });
+  await k.route(WOLKE, wolke.handler);
+  await k.addInitScript(() => {
+    if (!sessionStorage.getItem('gesetzt')) {
+      sessionStorage.setItem('gesetzt', '1');
+      localStorage.setItem('saga-schildmaid-v1', JSON.stringify({ v: 1, name: 'Laptopheldin', look: { hair: 'blond', skin: '#eac0a0' }, ch: 1, qi: 1, ruhm: 10, chRuhm: 10, runes: [], stats: { kills: 0, time: 60, deaths: 0 }, done: false, gen: 5000 }));
+    }
+  });
+  const { seite, fehler } = await neueSeite(k);
+  await seite.click('#bSync');
+  assert.ok(await seite.isVisible('#sync'));
+  assert.match(await seite.textContent('#syncCode'), /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/, 'eigener Code wird angezeigt');
+  await seite.fill('#syncIn', 'k7qm xr4p 2htb');
+  await seite.click('#syncGo');
+  await seite.waitForSelector('#frage.on');
+  assert.match(await seite.textContent('#frageT'), /Wolkenamy · Kapitel 3/);
+  assert.match(await seite.textContent('#frageT'), /Laptopheldin · Kapitel 1/);
+  await seite.click('#frageB .btn:nth-child(1)');
+  await seite.waitForFunction(() => /Saga geholt/.test(document.getElementById('syncMsg').textContent));
+  assert.match(await seite.textContent('#contInfo'), /Wolkenamy · Kapitel 3/);
+  assert.equal(await seite.evaluate(() => window.__saga.G.sync.code), 'K7QMXR4P2HTB');
+  assert.deepEqual(fehler, []);
+  await k.close();
 });

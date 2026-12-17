@@ -76,6 +76,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <p class="lead">Vom kleinen Mädchen mit dem Holzschwert zur zwei Meter großen Legende des Nordens.</p>
     <button class="btn main" id="bNew">Neue Saga beginnen</button>
     <button class="btn" id="bCont" style="display:none">Fortsetzen<small id="contInfo"></small></button>
+    <button class="btn" id="bSync">Auf allen Geräten spielen<small id="syncInfo">Handy, iPad und Laptop mit einem Spielstand</small></button>
     <button class="btn" id="bHelp">Steuerung</button>
     <button class="btn" id="bInstall">Als App installieren<small>Symbol auf dem Home-Bildschirm, läuft auch ohne Internet</small></button>
     <div class="foot"><span class="keyb">Am besten mit Tastatur und Maus</span><span class="touchonly">Am Handy im Querformat spielen</span> · Ton an · ca. 1 Stunde Spielzeit<br><span id="fassung">Version 1</span> · Spielstand bleibt bei Updates erhalten</div>
@@ -137,6 +138,39 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button class="btn" id="bBack">Zurück</button>
   </div>
   <div id="crView"><div id="ageSeg"><button data-a="1" class="sel">Kind</button><button data-a="3">Jugend</button><button data-a="5">Erwachsen</button></div><div class="dreh">Ziehen zum Drehen</div></div>
+</div>
+
+<!-- Auf allen Geräten -->
+<style>
+#sync,#frage{z-index:42;align-items:center;justify-content:center;background:rgba(5,8,11,.72);padding:16px}
+#frage{z-index:45}
+#sync .box,#frage .box{width:min(460px,94vw);max-height:92vh;overflow:auto;background:#121a21;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+#sync h2,#frage h2{font-size:24px;margin:0 0 6px}
+#sync p,#frage p{margin:6px 0}
+#sync .klein{color:var(--dim);font-size:14px}
+#syncCode{font:700 30px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;color:var(--gold);text-align:center;margin:10px 0 2px;user-select:all;-webkit-user-select:all}
+#syncIn{width:100%;font:700 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;padding:9px 12px;border-radius:6px;border:1px solid var(--line);background:#0d151c;color:var(--ink)}
+#sync label{display:block;margin:14px 0 6px;color:var(--gold);font-weight:700}
+#syncMsg{min-height:1.3em;color:var(--gold)}
+#syncLink{word-break:break-all;font-size:13px;color:var(--dim)}
+</style>
+<div id="sync" class="ov" role="dialog" aria-modal="true" aria-labelledby="syncH">
+  <div class="box">
+    <h2 id="syncH">Auf allen Geräten spielen</h2>
+    <p>Mit diesem Code spielst du auf Handy, iPad und Laptop dieselbe Saga. Ohne Internet geht es einfach weiter, abgeglichen wird, sobald wieder Netz da ist.</p>
+    <div id="syncCode"></div>
+    <p class="klein" id="syncStand" style="text-align:center"></p>
+    <button class="btn main" id="syncTeilen">Link an ein anderes Gerät schicken<small>Dort öffnen, dann geht die Saga da weiter</small></button>
+    <p id="syncLink"></p>
+    <label for="syncIn">Hier einen Code von einem anderen Gerät eingeben</label>
+    <input id="syncIn" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="16">
+    <button class="btn" id="syncGo">Verbinden</button>
+    <p id="syncMsg"></p>
+    <button class="btn" id="syncZu">Schließen</button>
+  </div>
+</div>
+<div id="frage" class="ov" role="dialog" aria-modal="true" aria-labelledby="frageH">
+  <div class="box"><h2 id="frageH"></h2><p id="frageT"></p><div id="frageB"></div></div>
 </div>
 
 <!-- Installieren -->
@@ -336,6 +370,7 @@ body:not(.touch) .touchonly{display:none}
   <div class="row"><span>Ton</span><button class="tog on" id="tSnd">An</button></div>
   <div class="row"><span>Grafik</span><button class="tog on" id="tGfx">Hoch</button></div>
   <button class="btn" id="bHelp2">Steuerung</button>
+  <button class="btn" id="bSync2">Auf allen Geräten spielen</button>
   <button class="btn" id="bTitle">Zum Titelbildschirm<small>Dein Fortschritt ist gespeichert</small></button>
 </div></div>
 <div id="help" class="ov"><div class="panel">
