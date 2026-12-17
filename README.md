@@ -115,8 +115,29 @@ hinten erweitern, sonst springt Amy an die falsche Stelle.
    von `cdn.jsdelivr.net/npm/three@0.187.0`, weil ein Artefakt keine fremden
    Bibliotheksdateien mitbringt.
 
+Das Artefakt: https://claude.ai/artifact/C95QuGQzQ8HxDyGugnFafY – dort lädt
+`index.html` Three.js vom CDN und die Schriften von Google Fonts, hat kein
+Manifest und registriert keinen Service Worker (main.js registriert ihn nur,
+wenn es `link[rel=manifest]` gibt – im Repo ist das immer der Fall).
+
 Mit `?debug` in der Adresse hängt das Spiel `window.__saga` an (Schritte ohne
 Echtzeit rechnen, Figuren versetzen) – nur für Tests.
+
+## Offen (Stand 17.12.2026)
+
+> Tobi, 17.12.2026: *„Okay jetzt haben wir ja ne Grundlage. Jetzt können wir
+> daraus ein richtiges game machen.“*
+
+Weiter geht es in Claude Code mit diesem Repo. Was „richtiges Game“ heißt, ist
+noch nicht entschieden – zuerst Vorschläge zum Auswählen machen. Bekannt:
+
+- Noch nie auf einem echten Handy oder Laptop gespielt, nur im Test-Browser
+  ohne Grafikkarte. Bildrate auf echten Geräten unbekannt.
+- Balancing nur mit einer Test-Heldin geprüft, die stumpf zuschlägt (Bosse
+  ab Kapitel 3 knapp, Hrafn und Riese ohne Ausweichen nicht zu schaffen).
+- Figuren sind Quader ohne echte Animationen; keine Musikdateien, Klänge
+  sind erzeugt.
+- Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
 
