@@ -28,10 +28,10 @@ export class Player {
     this.throwCd = 0; this.lastCombat = -99; this.speedNow = 0;
     this.prog = 0; this.h = 1.1; this.w = 0.9;
   }
-  setChapter(ch, look, prog = 0) {
+  setChapter(ch, look, prog = 0, extra) {
     this.ch = ch; this.look = look;
     if (this.model) { this.G.scene.remove(this.model.root); this.model.dispose(); }
-    this.model = buildHero(ch, look);
+    this.model = buildHero(ch, look, extra);
     this.G.scene.add(this.model.root);
     const st = HERO_STAGE[ch];
     this.prog = prog;
@@ -186,7 +186,7 @@ export class Player {
     // Schritte: Staub beim Rennen, Schnee im Norden
     if (this.model.stepped && this.speedNow > 1.2) {
       G.snd.step && G.snd.step(this.speedNow > 6);
-      if (this.speedNow > 5.6) G.fx.dust(V.copy(this.pos).setY(this.pos.y + 0.05), 2, this.ch === 5 ? '#f2f7fa' : '#b9a888');
+      if (this.speedNow > 5.6) G.fx.burst(V.copy(this.pos).setY(this.pos.y + 0.04), this.ch === 5 ? '#f2f7fa' : '#b9a888', 2, 1.1, 0.05 + this.h * 0.015, 0.35, 0.5, 2);
     }
     if (this.berserk > 0) this.model.flash(RED, 0.25 + Math.sin(G.time * 10) * 0.1);
   }
@@ -442,6 +442,16 @@ export class Enemy {
   update(dt) {
     const G = this.G, c = this.cfg, P = G.player;
     this.flashT = Math.max(0, this.flashT - dt); this.hurtT = Math.max(0, this.hurtT - dt);
+    // gefangen: zappelt über Amys Kopf, dann ab in den Stall
+    if (this.carry > 0) {
+      this.carry -= dt;
+      const k = Math.min(1, (0.9 - this.carry) / 0.25);
+      this.pos.set(P.pos.x, P.pos.y + P.h * (0.55 + 0.5 * k) + Math.sin(G.time * 20) * 0.03, P.pos.z);
+      this.yaw = P.yaw + Math.sin(G.time * 9) * 0.5;
+      this.model.update(dt, { speed: 3, carried: true }); this.sync();
+      if (this.carry <= 0 && this.onCarried) { const f = this.onCarried; this.onCarried = null; f(this); }
+      return;
+    }
     if (this.state === 'dead') {
       this.deadT += dt;
       if (c.static) { this.model.root.rotation.z = Math.min(1.45, this.model.root.rotation.z + dt * 5); this.model.root.position.y = this.pos.y + Math.sin(this.model.root.rotation.z) * 0.15; }
@@ -690,8 +700,14 @@ export class Enemy {
     this.st -= dt;
     let sp = 0;
     if (this.caught) { this.vel.set(0, 0, 0); return 0; }
+    // Hühner werden müde: nach kurzer Flucht bleiben sie japsend stehen und lassen sich fangen
+    this.tired = Math.max(0, (this.tired || 0) - dt);
+    if (this.tired > 0) { this.fleeT = 0; this.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); this.yaw += angDiff(this.yaw, Math.atan2(dxp, dzp)) * Math.min(1, dt * 4); return 0; }
     if (dp < 6.5 && !G.lockInput) {
-      if (this.st <= 0) { this.fleeAng = Math.atan2(-dxp, -dzp) + (Math.random() - 0.5) * 1.6; this.st = 0.5 + Math.random() * 0.6; if (Math.random() < 0.3) G.snd.cluck(); }
+      this.fleeT = (this.fleeT || 0) + dt;
+      if (this.fleeT > 2.6) { this.tired = 1.6; G.snd.cluck(); G.fx.number(V.copy(this.pos).setY(this.pos.y + 0.7), 'japs!', 'stun'); return 0; }
+      // seitlich weg statt geradeaus: so läuft das Huhn quer durchs Bild und versteckt sich nicht hinter Amy
+      if (this.st <= 0) { const side = Math.random() < 0.5 ? -1 : 1; this.fleeAng = Math.atan2(-dxp, -dzp) + side * (0.7 + Math.random() * 0.5); this.st = 0.5 + Math.random() * 0.5; if (Math.random() < 0.3) G.snd.cluck(); }
       sp = c.speed * (0.75 + Math.sin(G.time * 3 + this.id) * 0.25);
       this.vel.x = Math.sin(this.fleeAng) * sp; this.vel.z = Math.cos(this.fleeAng) * sp;
       this.yaw += angDiff(this.yaw, this.fleeAng) * Math.min(1, dt * 10);
@@ -699,6 +715,7 @@ export class Enemy {
       const d0 = Math.hypot(this.pos.x, this.pos.z);
       if (d0 > 52) { this.fleeAng = Math.atan2(-this.pos.x, -this.pos.z) + (Math.random() - 0.5); }
     } else {
+      this.fleeT = Math.max(0, (this.fleeT || 0) - dt * 0.5);
       if (this.st <= 0) { this.st = 1 + Math.random() * 2; this.peck = Math.random() < 0.5; this.wa = Math.random() * 6.28; }
       if (!this.peck) { sp = 0.8; this.vel.x = Math.sin(this.wa) * sp; this.vel.z = Math.cos(this.wa) * sp; this.yaw += angDiff(this.yaw, this.wa) * Math.min(1, dt * 5); }
       else { this.vel.multiplyScalar(0.8); }

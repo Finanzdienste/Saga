@@ -345,17 +345,33 @@ export class Humanoid {
     rb(this.neck, LIMB, skin, 0.062, 0.055, 0.062, 0, 0.012, 0);
     this.head = grp(this.neck, 0, 0.025, 0);
     const hw = hr * 0.8, hd = hr * 0.88;
-    rb(this.head, CBh, skin, hw, hr, hd, 0, hr / 2, 0);
+    rb(this.head, o.female ? chamfer(0.36, 0.2, 0.08) : CBh, skin, hw, hr, hd, 0, hr / 2, 0);
     for (const s of [-1, 1]) rb(this.head, CBs, skin, 0.014, hr * 0.2, hr * 0.13, s * hw * 0.5, hr * 0.48, -0.004);
     this.eyes = grp(this.head, 0, hr * 0.5, hd / 2 + 0.002);
     for (const s of [-1, 1]) {
-      if (!o.glowEyes) rb(this.eyes, CBs, M.get('#f4efe6'), hw * 0.2, hr * 0.1, 0.006, s * hw * 0.22, 0, -0.001);
-      rb(this.eyes, CBs, o.glowEyes ? M.get('#9ff3ff', '#4fe0ff') : M.get(o.eyes || '#3a2a1e'), hw * 0.1, hr * 0.1, 0.008, s * hw * 0.2, 0, 0.0015);
-      rb(this.head, CBs, M.get(o.beard ? o.beardColor || o.hair : shade(o.hair, -0.12)), hw * 0.25, hr * 0.036, 0.012, s * hw * 0.22, hr * 0.63, hd / 2 + 0.004, 0, 0, s * 0.1);
+      if (!o.glowEyes) rb(this.eyes, CBs, M.get('#f4efe6'), hw * 0.19, hr * 0.085, 0.006, s * hw * 0.22, 0, -0.001);
+      rb(this.eyes, CBs, o.glowEyes ? M.get('#9ff3ff', '#4fe0ff') : M.get(o.eyes || '#3a2a1e'), hw * 0.095, hr * 0.088, 0.008, s * hw * 0.2, 0, 0.0015);
+      if (!o.glowEyes) rb(this.eyes, BOX, M.get('#15110e'), hw * 0.04, hr * 0.045, 0.004, s * hw * 0.2, 0, 0.006);
+      rb(this.head, CBs, M.get(o.beard ? o.beardColor || o.hair : shade(o.hair, o.female ? -0.04 : -0.12)), hw * (o.female ? 0.22 : 0.25), hr * (o.female ? 0.024 : 0.036), 0.012, s * hw * 0.22, hr * (o.female ? 0.64 : 0.63), hd / 2 + 0.004, 0, 0, s * (o.female ? -0.08 : 0.1));
     }
     rb(this.head, CBs, tone(o.skin, -0.06), hw * 0.15, hr * 0.17, 0.036, 0, hr * 0.38, hd / 2 + 0.01);
-    if (!o.beard) rb(this.head, CBs, M.get('#a8655a'), hw * 0.28, hr * 0.036, 0.01, 0, hr * 0.2, hd / 2 + 0.002);
-    if (o.female && !o.warpaint) for (const s of [-1, 1]) rb(this.head, CBs, M.get(mixHex(o.skin, '#e07a6a', 0.3)), hw * 0.16, hr * 0.06, 0.006, s * hw * 0.3, hr * 0.32, hd / 2 + 0.001);
+    if (!o.beard && !o.female) rb(this.head, CBs, M.get('#a8655a'), hw * 0.28, hr * 0.036, 0.01, 0, hr * 0.2, hd / 2 + 0.002);
+    if (o.female) {
+      // Wangen und Kinn nach vorn: sonst liegt die untere Gesichtshälfte im Schatten und wirkt wie ein Bart
+      rb(this.head, CBs, skin, hw * 0.66, hr * 0.34, 0.03, 0, hr * 0.25, hd / 2 - 0.015);
+      // volle Lippen, leichtes Lächeln
+      const lip = M.get(mixHex(o.skin, '#c2545e', 0.42));
+      rb(this.head, CBs, lip, hw * 0.24, hr * 0.026, 0.012, 0, hr * 0.215, hd / 2 + 0.003);
+      rb(this.head, CBs, lip, hw * 0.2, hr * 0.034, 0.013, 0, hr * 0.183, hd / 2 + 0.004);
+      for (const s of [-1, 1]) rb(this.head, CBs, lip, hw * 0.05, hr * 0.02, 0.011, s * hw * 0.125, hr * 0.225, hd / 2 + 0.003, 0, 0, s * 0.5);
+    }
+    if (o.freckles) {
+      // Sommersprossen auf Wangen und Nase
+      const fr = M.get(mixHex(o.skin, '#9a5a36', 0.32));
+      const dots = [[-0.32, 0.4], [-0.25, 0.35], [-0.2, 0.43], [-0.36, 0.33], [-0.27, 0.45], [0.32, 0.4], [0.25, 0.35], [0.2, 0.43], [0.36, 0.33], [0.27, 0.45], [-0.06, 0.46], [0.06, 0.47], [0, 0.42]];
+      for (const [x, y] of dots) rb(this.head, BOX, fr, hw * 0.024, hw * 0.024, 0.004, x * hw, y * hr, hd / 2 + (Math.abs(x) < 0.1 ? 0.02 : 0.0035));
+    }
+    if (o.female && !o.warpaint) for (const s of [-1, 1]) rb(this.head, CBs, M.get(mixHex(o.skin, '#e07a6a', 0.2)), hw * 0.13, hr * 0.08, 0.006, s * hw * 0.34, hr * 0.35, hd / 2 + 0.001);
     if (o.warpaint) rb(this.head, CB, M.get('#2a5fa8'), hw * 1.02, hr * 0.1, hd * 1.02, 0, hr * 0.52, 0.002);
     if (o.eyepatch) { bx(this.head, M.get('#1b1b1b'), hw * 0.26, hr * 0.17, 0.014, hw * 0.22, hr * 0.52, hd / 2 + 0.008); bx(this.head, M.get('#1b1b1b'), hw * 1.03, 0.008, hd * 1.03, 0, hr * 0.6, 0, 0, 0, 0.35); }
     // Haare
@@ -383,6 +399,35 @@ export class Humanoid {
       }
     }
     if (hs === 'long') rb(this.head, chamfer(0.15, -0.15, 0), hair, hw * 1.05, hr * 1.4, hd * 0.26, 0, hr * 0.15, -hd * 0.45);
+    if (hs === 'locken') {
+      // Locken: viele kleine Knäuel in zwei Tönen, hängende Strähnen federn wie Zöpfe
+      const Lg = o.hairLen ?? 1, hi = M.get(shade(o.hair, 0.09)), lo = hair, dk = M.get(shade(o.hair, -0.06));
+      const C = (g, i, x, y, z, k = 1) => gm(g, GEO.ico, i % 3 === 0 ? hi : i % 3 === 1 ? lo : dk, hr * 0.3 * k, hr * 0.3 * k, hr * 0.3 * k, x, y, z, i * 0.7, i * 1.3, 0);
+      if (!o.helmet) {
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2, x = Math.sin(a) * hw * 0.5, z = Math.cos(a) * hd * 0.48;
+          if (z > hd * 0.25 && Math.abs(x) < hw * 0.32) { C(this.head, i, x * 0.8, hr * 1.02, z * 0.75, 0.85); continue; }
+          C(this.head, i, x, hr * (0.9 + (i % 3) * 0.04), z, 1.05);
+        }
+        for (let i = 0; i < 5; i++) C(this.head, i + 2, (i - 2) * hw * 0.2, hr * 1.06, (i % 2 ? -0.1 : 0.05) * hd, 1);
+      }
+      // Strähnen: links, hinten links, Mitte, hinten rechts, rechts
+      const STR = [[-0.6, 0.16, -1, 0.95], [-0.36, -0.36, -0.5, 1], [0, -0.45, 0, 1.05], [0.36, -0.36, 0.5, 1], [0.6, 0.16, 1, 0.95]];
+      for (const [px, pz, side, len] of STR) {
+        const B = grp(this.head, px * hw, hr * 0.78, pz * hd);
+        let p = B; const segs = [];
+        const n = Lg > 0.8 ? 4 : 3, seg = hr * 0.5 * Lg * len;
+        for (let i = 0; i < n; i++) {
+          const q = grp(p, 0, i === 0 ? 0 : -seg, 0);
+          const k = 1 + i * 0.07 - (i === n - 1 ? 0.15 : 0);
+          C(q, i * 3 + 1, -hw * 0.09, -seg * 0.35, 0, k); C(q, i * 3 + 2, hw * 0.09, -seg * 0.6, side * 0.01, k);
+          C(q, i * 3, 0, -seg * 0.9, -hd * 0.05, k * 0.95);
+          p = q; segs.push(q);
+        }
+        B.userData.side = side * 0.6; B.userData.segs = segs; B.userData.rx0 = pz > 0 ? -0.42 : 0;
+        this.braids.push(B);
+      }
+    }
     if (hs === 'bun') gm(this.head, GEO.sph, hair, hr * 0.4, hr * 0.4, hr * 0.4, 0, hr * 0.95, -hd * 0.45);
     if (o.beard) {
       const bm = M.get(o.beardColor || o.hair);
@@ -606,7 +651,7 @@ export class Humanoid {
       S.bvz += ((zt - S.bz) * 55 - S.bvz * 6) * dt; S.bz += S.bvz * dt;
       const whip = clamp(S.bvx * 0.025, -0.3, 0.3);
       for (const Br of this.braids) {
-        Br.rotation.x = roll > 0 ? 0.25 : S.bx; Br.rotation.z = Br.userData.side * 0.12 + S.bz;
+        Br.rotation.x = (roll > 0 ? 0.25 : S.bx) + (Br.userData.rx0 || 0); Br.rotation.z = Br.userData.side * 0.12 + S.bz;
         const segs = Br.userData.segs; for (let i = 1; i < segs.length; i++) segs[i].rotation.x = whip * (0.4 + i * 0.15);
       }
     }
@@ -725,34 +770,71 @@ export class Quad {
 
 // ---------- Huhn ----------
 export class Chicken {
+  // Rundes Huhn: Körper als Ei, Flügel klappen an der Seite auf (nicht wie ein Propeller),
+  // Schwanzfedern, Kamm, Kehllappen, Beine mit Knie. Kopf nickt beim Laufen vor und zurück.
   constructor(color = '#f3efe6') {
-    this.M = new MatSet(); this.root = new THREE.Group(); this.t = Math.random() * 10; this.phase = 0;
-    const M = this.M, c = M.get(color);
-    this.body = grp(this.root, 0, 0.22, 0);
-    bx(this.body, c, 0.2, 0.18, 0.26);
-    bx(this.body, c, 0.12, 0.14, 0.08, 0, 0.06, -0.15, -0.5, 0, 0);
-    this.wings = [bx(this.body, M.get('#e2dccf'), 0.03, 0.12, 0.18, -0.11, 0.01, 0), bx(this.body, M.get('#e2dccf'), 0.03, 0.12, 0.18, 0.11, 0.01, 0)];
-    this.head = grp(this.body, 0, 0.1, 0.12);
-    bx(this.head, c, 0.1, 0.12, 0.1, 0, 0.05, 0);
-    bx(this.head, M.get('#e8a43a'), 0.04, 0.03, 0.06, 0, 0.05, 0.07);
-    bx(this.head, M.get('#d6352c'), 0.03, 0.05, 0.07, 0, 0.13, 0);
-    for (const s of [-1, 1]) bx(this.head, M.get('#111'), 0.02, 0.02, 0.02, s * 0.05, 0.07, 0.03);
+    this.M = new MatSet(); this.root = new THREE.Group(); this.t = Math.random() * 10; this.phase = 0; this.flapA = 0;
+    const M = this.M, c = M.get(color), wing = M.get(shade(color, -0.07)), tail = M.get(shade(color, -0.12));
+    const beak = M.get('#e8a43a'), red = M.get('#d6352c'), leg = M.get('#e0a03a');
+    this.body = grp(this.root, 0, 0.24, 0);
+    gm(this.body, GEO.sph, c, 0.28, 0.24, 0.36, 0, 0, 0);
+    gm(this.body, GEO.sph, c, 0.2, 0.18, 0.2, 0, 0.04, 0.12);
+    // Schwanz
+    this.tail = grp(this.body, 0, 0.06, -0.15);
+    for (const [x, rx, l] of [[-0.035, -0.55, 0.16], [0.035, -0.55, 0.16], [0, -0.85, 0.18]]) gm(this.tail, GEO.sph, tail, 0.06, l, 0.05, x, 0.06, -0.02, rx, 0, x * 4);
+    // Flügel: Gelenk oben an der Seite, klappt nach außen auf
+    this.wings = [];
+    for (const sd of [-1, 1]) {
+      const W = grp(this.body, sd * 0.125, 0.05, 0.01);
+      gm(W, GEO.sph, wing, 0.05, 0.16, 0.26, sd * 0.01, -0.06, -0.02, 0.12, 0, 0);
+      W.userData.s = sd; this.wings.push(W);
+    }
+    // Hals und Kopf
+    this.neck = grp(this.body, 0, 0.1, 0.13);
+    gm(this.neck, GEO.sph, c, 0.13, 0.16, 0.13, 0, 0.04, 0.01);
+    this.head = grp(this.neck, 0, 0.12, 0.02);
+    gm(this.head, GEO.sph, c, 0.12, 0.12, 0.13, 0, 0.02, 0);
+    gm(this.head, GEO.cone4, beak, 0.045, 0.07, 0.04, 0, 0.01, 0.085, Math.PI / 2, Math.PI / 4, 0);
+    for (const [z, y, r] of [[0.03, 0.09, 0.045], [0, 0.1, 0.05], [-0.035, 0.085, 0.042]]) gm(this.head, GEO.sph, red, 0.025, r, r, 0, y, z);
+    gm(this.head, GEO.sph, red, 0.025, 0.05, 0.03, 0, -0.04, 0.055);
+    for (const sd of [-1, 1]) { bx(this.head, M.get('#f4efe6'), 0.006, 0.03, 0.03, sd * 0.058, 0.03, 0.03); bx(this.head, M.get('#111'), 0.008, 0.018, 0.018, sd * 0.06, 0.03, 0.034); }
+    // Beine
     this.legs = [];
-    for (const s of [-1, 1]) { const L = grp(this.body, s * 0.05, -0.08, 0); bx(L, M.get('#e8a43a'), 0.025, 0.14, 0.025, 0, -0.07, 0); this.legs.push(L); }
+    for (const sd of [-1, 1]) {
+      const L = grp(this.body, sd * 0.055, -0.1, 0.0);
+      gm(L, GEO.sph, c, 0.08, 0.08, 0.09, 0, 0.0, 0);
+      const K = grp(L, 0, -0.05, 0);
+      bx(K, leg, 0.022, 0.1, 0.022, 0, -0.04, 0);
+      const F = grp(K, 0, -0.09, 0);
+      for (const a of [-0.45, 0, 0.45]) bx(F, leg, 0.012, 0.01, 0.06, Math.sin(a) * 0.02, 0, 0.025, 0, a, 0);
+      L.userData.k = K; this.legs.push(L);
+    }
     this.root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
   }
   setHeight(s) { this.root.scale.setScalar(s); }
   flash(c, k) { this.M.flash(c, k); }
   update(dt, s) {
-    this.t += dt; const sp = s.speed || 0;
-    this.phase += dt * sp * 9;
-    this.legs[0].rotation.x = Math.sin(this.phase) * 0.8 * Math.min(1, sp);
-    this.legs[1].rotation.x = -Math.sin(this.phase) * 0.8 * Math.min(1, sp);
-    const flap = sp > 2 ? Math.sin(this.t * 30) * 0.8 : 0;
-    this.wings[0].rotation.z = flap; this.wings[1].rotation.z = -flap;
-    this.head.rotation.x = sp < 0.3 ? Math.max(0, Math.sin(this.t * 4)) * 0.9 : -0.2;
-    this.body.position.y = 0.22 + Math.abs(Math.sin(this.phase)) * 0.03;
-    if (s.dead > 0) this.body.rotation.z = s.dead * 1.5;
+    this.t += dt; const sp = s.speed || 0, run = Math.min(1, sp / 3);
+    this.phase += dt * (s.carried ? 22 : 4 + sp * 7);
+    const ph = this.phase;
+    // Beine: Schritt mit Knie, im Griff strampeln
+    for (let i = 0; i < 2; i++) {
+      const L = this.legs[i], o = i ? Math.PI : 0;
+      const a = s.carried ? Math.sin(ph + o) * 0.9 : Math.sin(ph + o) * 0.75 * Math.min(1, sp);
+      L.rotation.x = a; L.userData.k.rotation.x = s.carried ? 0.6 : Math.max(0, -Math.cos(ph + o)) * 0.9 * Math.min(1, sp);
+    }
+    // Flügel: beim Rennen oder im Griff aufgeregt flattern, sonst angelegt
+    const want = s.carried ? 1 : run > 0.7 ? 0.7 : 0;
+    this.flapA += (want - this.flapA) * Math.min(1, dt * 8);
+    const flap = this.flapA * (0.55 + Math.sin(this.t * (s.carried ? 34 : 26)) * 0.55);
+    for (const W of this.wings) W.rotation.z = -W.userData.s * flap;
+    this.tail.rotation.x = Math.sin(this.t * 3) * 0.06 - run * 0.15;
+    // Kopf nickt beim Laufen (typisches Hühnerruckeln), pickt im Stehen
+    if (sp < 0.3 && !s.carried) { this.neck.rotation.x = Math.max(0, Math.sin(this.t * 3.2)) ** 3 * 1.1; this.neck.position.z = 0.13; }
+    else { this.neck.rotation.x = -0.15 * run; this.neck.position.z = 0.13 + (((ph / Math.PI) % 1) < 0.5 ? 0.025 : -0.01); }
+    this.body.rotation.x = run * 0.18;
+    this.body.position.y = 0.24 + (s.carried ? 0 : Math.abs(Math.sin(ph)) * 0.035 * Math.min(1, sp));
+    this.body.rotation.z = s.dead > 0 ? s.dead * 1.5 : Math.sin(ph) * 0.06 * run;
   }
   dispose() { this.M.dispose(); }
 }
@@ -880,7 +962,9 @@ export function buildTable() {
 }
 
 // Vorgefertigte Figuren
-export function hairColor(name) { return { blond: '#e2c26a', rot: '#b5532a', braun: '#6b4428', schwarz: '#26201c', weiss: '#e8e3da' }[name] || name; }
+export function hairColor(name) { return { blond: '#e2c26a', rot: '#b5532a', kupfer: '#8e4a24', kastanie: '#6a3820', braun: '#6b4428', schwarz: '#26201c', weiss: '#e8e3da' }[name] || name; }
+// Länge der Locken je Kapitel (als Kind kürzer)
+const HAIRLEN = { 1: 0.6, 2: 0.78, 3: 0.92, 4: 1.0, 5: 1.1 };
 
 export const HERO_STAGE = {
   1: { age: 6, hMin: 1.1, hMax: 1.26, wMin: 0.9, wMax: 0.96, headRatio: 0.19, gear: { tunic: '#6f9fc7', pants: '#6b5a45', boots: '#5a3d26', hairStyle: 'pigtails', weapon: 'woodsword' } },
@@ -889,7 +973,9 @@ export const HERO_STAGE = {
   4: { age: 20, hMin: 1.82, hMax: 1.9, wMin: 1.25, wMax: 1.36, headRatio: 0.135, gear: { tunic: '#2d4f6b', pants: '#3a3a3a', boots: '#2b1f16', hairStyle: 'braids', weapon: 'bigaxe', armor: 'mail', helmet: 'steel', cloak: '#2d4f6b', shield: '#2c5d8a', shield2: '#e8d8b0', bracers: '#4a3a2c' } },
   5: { age: 25, hMin: 1.92, hMax: 2.0, wMin: 1.4, wMax: 1.52, headRatio: 0.13, gear: { tunic: '#2d4f6b', pants: '#3a3a3a', boots: '#2b1f16', hairStyle: 'braids', weapon: 'runeaxe', armor: 'mail', cloak: '#6b5a4a', fur: '#e2d6c2', warpaint: true, shield: '#1f3550', shield2: '#c9a046', bracers: '#3a2a1c' } },
 };
-export function buildHero(chapter, look) {
+// look: { hair, skin, eyes, style ('locken'|'braids'|'long'|'bun'), freckles } – alles optional (alte Spielstände)
+export function buildHero(chapter, look, extra = {}) {
   const st = HERO_STAGE[chapter];
-  return new Humanoid({ female: true, skin: look.skin || '#eac0a0', hair: hairColor(look.hair || 'blond'), eyes: look.eyes || '#3b6a96', headRatio: st.headRatio, width: st.wMin, ...st.gear });
+  const style = look.style === 'braids' ? st.gear.hairStyle : look.style || st.gear.hairStyle;
+  return new Humanoid({ female: true, skin: look.skin || '#eac0a0', hair: hairColor(look.hair || 'blond'), eyes: look.eyes || '#3b6a96', headRatio: st.headRatio, width: st.wMin, ...st.gear, hairStyle: style, hairLen: HAIRLEN[chapter], freckles: !!look.freckles, ...extra });
 }

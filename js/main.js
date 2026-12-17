@@ -11,17 +11,21 @@ import { initTouch, touchText } from './touch.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 3;
+export const FASSUNG = 4;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
 let installEvt = null;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; const b = document.getElementById('bInstall'); if (b) b.style.display = 'block'; });
-addEventListener('appinstalled', () => { installEvt = null; const b = document.getElementById('bInstall'); if (b) b.style.display = 'none'; });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; const b = document.getElementById('instGo'); if (b) b.style.display = 'block'; });
+addEventListener('appinstalled', () => { installEvt = null; localStorage.setItem('saga-install-nein', '1'); const b = document.getElementById('bInstall'); if (b) b.style.display = 'none'; });
 const BOSSN = { ulfgar: 'Ulfgar Blutbart', hrafn: 'Jarl Hrafn', hrimthurs: 'Hrimthurs' };
 const SUGG = ['Amy Eisenfaust', 'Amy Bärenherz', 'Amy die Unbeugsame', 'Freydis', 'Brynhild Sturmaxt', 'Astrid Wolfsblut', 'Sigrid die Große'];
-const HAIRS = [['blond', '#e2c26a'], ['rot', '#b5532a'], ['braun', '#6b4428'], ['schwarz', '#26201c'], ['weiss', '#e8e3da']];
+const HAIRS = [['kastanie', '#6a3820'], ['kupfer', '#8e4a24'], ['blond', '#e2c26a'], ['rot', '#b5532a'], ['braun', '#6b4428'], ['schwarz', '#26201c'], ['weiss', '#e8e3da']];
 const SKINS = ['#f3d3bd', '#eac0a0', '#d6a07a', '#a86f4a', '#7a4a2e'];
+const EYES = [['graublau', '#4f7286'], ['blau', '#3b6a96'], ['grün', '#5b7a4e'], ['braun', '#5a3a22']];
+const STYLES = [['locken', 'Lange Locken'], ['braids', 'Zöpfe'], ['long', 'Offen'], ['bun', 'Dutt']];
+// Voreinstellung: Amy (lange kastanienbraune Locken, helle Haut, Sommersprossen, graublaue Augen)
+const AMY = { hair: 'kastanie', skin: '#f3d3bd', eyes: '#4f7286', style: 'locken', freckles: true };
 
 // ---------------- Laden ----------------
 const loadBar = $('#loadbar i'), loadTxt = $('#loadtxt');
@@ -36,7 +40,7 @@ const G = {
   // Trefferstopp: das Spiel hält kurz an, damit der Schlag Gewicht hat
   stop(t) { this.hitStop = Math.max(this.hitStop, t); },
   lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
-  ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, name: 'Amy', look: { hair: 'blond', skin: '#eac0a0' }, runes: [], done: false, onIsland: false,
+  ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, name: 'Amy', look: { ...AMY }, runes: [], done: false, onIsland: false,
 };
 G.snd = new Sound();
 
@@ -80,6 +84,7 @@ async function boot() {
   // Offline: Service Worker hält alle Dateien vor (im Artefakt-Rahmen nicht erlaubt, dann still weiter)
   try { if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('nosw')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) {}
   showTitle();
+  maybeInstall();
   requestAnimationFrame(frame);
 }
 
@@ -157,7 +162,12 @@ G.toast = (text, cls = '') => {
 };
 let hintT = 0;
 G.hint = (t) => { const h = $('#hint'); h.textContent = fill(t); h.style.display = 'block'; hintT = 9; };
-G.objective = (text, n, goal) => { $('#qO').textContent = n === undefined || n === null ? fill(text) : `${fill(text)} (${n}/${goal})`; };
+G.objective = (text, n, goal) => {
+  const o = $('#qO');
+  o.textContent = n === undefined || n === null ? fill(text) : `${fill(text)} (${n}/${goal})`;
+  // Zähler springt sichtbar, wenn er hochgeht
+  if (n > 0) { o.classList.remove('puls'); void o.offsetWidth; o.classList.add('puls'); }
+};
 const fill = (s) => { s = String(s).replaceAll('{name}', G.name); return touch && touch.on ? touchText(s) : s; };
 
 G.addRuhm = (n, label, pos) => {
@@ -501,10 +511,14 @@ function bindUI() {
   $('#bNew2').onclick = () => { $('#end').classList.remove('on'); openCreate(); };
   $('#bCont').onclick = () => { G.snd.init(); askPersist(); continueGame(); };
   $('#bHelp').onclick = () => { $('#help').classList.add('on'); };
-  $('#bInstall').onclick = async () => { if (!installEvt) return; const e = installEvt; installEvt = null; try { e.prompt(); await e.userChoice; } catch (err) {} $('#bInstall').style.display = 'none'; };
+  $('#bInstall').onclick = () => openInstall();
+  $('#instGo').onclick = async () => { if (!installEvt) return; const e = installEvt; installEvt = null; try { e.prompt(); await e.userChoice; } catch (err) {} closeInstall(); };
+  $('#instLater').onclick = () => closeInstall();
+  $('#instNever').onclick = () => { localStorage.setItem('saga-install-nein', '1'); closeInstall(); };
+  if (isStandalone()) $('#bInstall').style.display = 'none';
   $('#bHelp2').onclick = () => { $('#help').classList.add('on'); };
   $('#bHelpOk').onclick = () => { $('#help').classList.remove('on'); };
-  $('#bBack').onclick = () => { $('#create').classList.remove('on'); showTitle(); };
+  $('#bBack').onclick = () => { $('#create').classList.remove('on'); leaveCreate(); showTitle(); };
   $('#bStart').onclick = () => { G.snd.init(); askPersist(); newGame(); };
   $('#bResume').onclick = () => resume();
   $('#bTitle').onclick = () => { save(); $('#pause').classList.remove('on'); clearWorld(); setupChapter(1, 0); G.q = null; showTitle(); };
@@ -518,21 +532,107 @@ function bindUI() {
   // Namensvorschläge
   $('#sugg').innerHTML = SUGG.map((s) => `<button class="chip">${s}</button>`).join('');
   $('#sugg').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#nameIn').value = b.textContent; G.snd.ui(); }));
-  $('#hairSw').innerHTML = HAIRS.map(([n, c]) => `<button data-h="${n}" style="background:${c}" aria-label="${n}"></button>`).join('');
+  // Aussehen: jede Wahl baut die Figur rechts sofort neu
+  $('#styleCh').innerHTML = STYLES.map(([k, n]) => `<button class="chip" data-st="${k}">${n}</button>`).join('');
+  $('#hairSw').innerHTML = HAIRS.map(([n, c]) => `<button data-h="${n}" style="background:${c}" aria-label="Haar ${n}"></button>`).join('');
+  $('#eyeSw').innerHTML = EYES.map(([n, c]) => `<button data-e="${c}" style="background:radial-gradient(circle,#15110e 22%,${c} 26%,${c} 62%,#f4efe6 66%)" aria-label="Augen ${n}"></button>`).join('');
   $('#skinSw').innerHTML = SKINS.map((c) => `<button data-s="${c}" style="background:${c}" aria-label="Hautton"></button>`).join('');
-  const sel = () => {
-    $('#hairSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.h === G.look.hair));
-    $('#skinSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.s === G.look.skin));
-  };
-  $('#hairSw').onclick = (e) => { const h = e.target.dataset.h; if (!h) return; G.look.hair = h; sel(); G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], G.player.yaw); };
-  $('#skinSw').onclick = (e) => { const s = e.target.dataset.s; if (!s) return; G.look.skin = s; sel(); G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], G.player.yaw); };
-  sel();
+  const pick = (k, v) => { G.look[k] = v; crSel(); crBuild(); G.snd.ui(); };
+  $('#styleCh').onclick = (e) => { const v = e.target.dataset.st; if (v) pick('style', v); };
+  $('#hairSw').onclick = (e) => { const v = e.target.dataset.h; if (v) pick('hair', v); };
+  $('#eyeSw').onclick = (e) => { const v = e.target.dataset.e; if (v) pick('eyes', v); };
+  $('#skinSw').onclick = (e) => { const v = e.target.dataset.s; if (v) pick('skin', v); };
+  $('#frkT').onclick = () => pick('freckles', !G.look.freckles);
+  $('#ageSeg').onclick = (e) => { const a = +e.target.dataset.a; if (!a) return; crAge = a; crSel(); crBuild(); G.snd.ui(); };
+  // Ziehen dreht die Figur
+  const cr = $('#create');
+  cr.addEventListener('pointerdown', (e) => { if (e.target.closest('.box') || e.target.closest('#ageSeg')) return; crDrag = { x: e.clientX, id: e.pointerId }; });
+  addEventListener('pointermove', (e) => { if (!crDrag || e.pointerId !== crDrag.id) return; crYaw += (e.clientX - crDrag.x) * 0.012; crDrag.x = e.clientX; crIdle = 0; });
+  addEventListener('pointerup', () => { crDrag = null; });
+  addEventListener('pointercancel', () => { crDrag = null; });
+  crSel();
+}
+// ---------------- Figurenbauer ----------------
+let crAge = 1, crYaw = 0.35, crIdle = 0, crDrag = null, crHidden = [];
+function crSel() {
+  const L = G.look;
+  $('#styleCh').querySelectorAll('.chip').forEach((b) => b.classList.toggle('sel', b.dataset.st === (L.style || 'braids')));
+  $('#hairSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.h === L.hair));
+  $('#eyeSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.e === L.eyes));
+  $('#skinSw').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.s === L.skin));
+  const f = $('#frkT'); f.classList.toggle('on', !!L.freckles); f.textContent = L.freckles ? 'Sommersprossen ✓' : 'Sommersprossen';
+  $('#ageSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', +b.dataset.a === crAge));
+}
+// Vorschau in drei Altersstufen; als Erwachsene ohne Kriegsbemalung, damit man das Gesicht sieht
+function crBuild() {
+  G.player.setChapter(crAge, G.look, 0.5, crAge === 5 ? { warpaint: false } : undefined);
+  G.player.place(PL.spawn[0], PL.spawn[1], crYaw);
+}
+function enterCreate() {
+  crAge = 1; crYaw = 0.35; crIdle = 0;
+  // Leute und Tiere ausblenden, damit nichts vor der Figur steht
+  crHidden = [];
+  for (const id in G.npcs) { const r = G.npcs[id].model.root; if (r.visible) { r.visible = false; crHidden.push(r); } }
+  for (const e of G.enemies) { const r = e.model.root; if (r.visible) { r.visible = false; crHidden.push(r); } }
+  crSel(); crBuild();
+}
+function leaveCreate() {
+  for (const r of crHidden) r.visible = true;
+  crHidden = [];
+  if (camera.view && camera.view.enabled) camera.clearViewOffset();
+}
+// Kamera: Figur mittig in den freien Teil des Bildschirms (rechts neben dem Feld, am Handy hochkant darüber)
+let crRect = '';
+function createCamera(dt) {
+  const P = G.player, W = innerWidth, H = innerHeight, b = $('#create .box').getBoundingClientRect();
+  const portrait = W <= H;
+  const r = portrait ? [0, 0, W, Math.max(120, b.top)] : [Math.min(W - 120, b.right + 8), 0, W, H];
+  const key = r.join(',');
+  if (key !== crRect) { crRect = key; Object.assign($('#crView').style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] - r[0] + 'px', height: r[3] - r[1] + 'px' }); }
+  const fy0 = r[1] + (r[3] - r[1]) * 0.04, fy1 = r[3] - 74, hp = Math.max(60, fy1 - fy0);
+  const cx = (r[0] + r[2]) / 2, cy = (fy0 + fy1) / 2;
+  if (!crDrag) { crIdle += dt; if (crIdle > 4) crYaw += dt * 0.25; }
+  P.yaw += angDiff(P.yaw, crYaw) * Math.min(1, dt * 12);
+  const h = P.h, tan = Math.tan((camera.fov * Math.PI) / 360);
+  const d = clamp((h * 1.12 * H) / (2 * tan * hp), 1.2, 30);
+  const ty = P.pos.y + h * 0.5, a = 0.35;
+  camera.position.set(P.pos.x + Math.sin(a) * d, ty + d * 0.06, P.pos.z + Math.cos(a) * d);
+  camera.lookAt(P.pos.x, ty, P.pos.z);
+  camera.setViewOffset(W, H, W / 2 - cx, H / 2 - cy, W, H);
+}
+// ---------------- Als App installieren ----------------
+function isStandalone() { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true; }
+function installHow() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const ipad = /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /Instagram|FBAN|FBAV|WhatsApp|Snapchat|TikTok|Line\//.test(ua);
+  const share = '<span class="sym">⬆︎ Teilen</span>';
+  if (inApp) return `<p>Du hast den Link in einer anderen App geöffnet. Tippe oben auf <span class="sym">⋯</span> und wähle <b>„In ${ios ? 'Safari' : 'Chrome'} öffnen“</b>. Dann siehst du hier, wie es weitergeht.</p>`;
+  if (ios && /CriOS|FxiOS|EdgiOS/.test(ua)) return `<ol><li>Tippe auf ${share} (oben rechts neben der Adresse).</li><li>Wähle <b>„Zum Home-Bildschirm“</b>.</li><li>Tippe auf <b>„Hinzufügen“</b>.</li></ol>`;
+  if (ios) return `<ol><li>Tippe unten ${ipad ? 'oder oben rechts ' : ''}auf ${share}. Siehst du es nicht, tippe zuerst auf <span class="sym">⋯</span>.</li><li>Scrolle etwas und wähle <b>„Zum Home-Bildschirm“</b>.</li><li>Tippe oben rechts auf <b>„Hinzufügen“</b>.</li></ol><p class="klein">Starte die Saga danach immer über das Symbol auf dem Home-Bildschirm, nicht über Safari. Nur dann bleibt dein Spielstand sicher.</p>`;
+  if (/SamsungBrowser/.test(ua)) return `<ol><li>Tippe unten auf <span class="sym">≡</span>.</li><li>Wähle <b>„Seite hinzufügen zu“</b> → <b>„Startbildschirm“</b>.</li></ol>`;
+  if (/Android/.test(ua)) return installEvt ? '<p>Tippe auf „Jetzt installieren“.</p>' : `<ol><li>Tippe oben rechts auf <span class="sym">⋮</span>.</li><li>Wähle <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b>.</li></ol>`;
+  if (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Edg/.test(ua)) return `<ol><li>Oben im Menü <b>Ablage</b> öffnen.</li><li><b>„Zum Dock hinzufügen“</b> wählen.</li></ol>`;
+  return installEvt ? '<p>Klicke auf „Jetzt installieren“.</p>' : `<ol><li>Rechts in der Adressleiste auf das Symbol <span class="sym">⊕</span> (Installieren) klicken.</li><li>Oder im Browsermenü <span class="sym">⋮</span> <b>„Saga der Schildmaid installieren“</b> wählen.</li></ol>`;
+}
+function openInstall() {
+  $('#instHow').innerHTML = installHow();
+  $('#instGo').style.display = installEvt ? 'block' : 'none';
+  $('#inst').classList.add('on');
+}
+function closeInstall() { $('#inst').classList.remove('on'); }
+// Beim ersten Öffnen auf Handy und Tablet von selbst zeigen, solange die Saga nicht installiert ist
+function maybeInstall() {
+  const mobile = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
+  if (mobile && !isStandalone() && !localStorage.getItem('saga-install-nein') && !/[?&]noinst/.test(location.search)) openInstall();
 }
 function toggleMusic() { G.snd.setMusic(!G.snd.musicOn); const b = $('#tMus'); b.textContent = G.snd.musicOn ? 'An' : 'Aus'; b.classList.toggle('on', G.snd.musicOn); }
 function openCreate() {
   $('#title').classList.remove('on'); $('#create').classList.add('on'); state = 'create';
-  G.player.setChapter(1, G.look, 0); G.player.place(PL.spawn[0], PL.spawn[1], 2.6);
-  setTimeout(() => $('#nameIn').focus(), 50);
+  enterCreate();
+  // Am Handy nicht sofort die Tastatur aufklappen, sonst ist die Figur verdeckt
+  if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => $('#nameIn').focus(), 50);
 }
 function beginPlay() {
   state = 'play';
@@ -543,7 +643,7 @@ function beginPlay() {
 }
 function newGame() {
   G.name = ($('#nameIn').value || '').trim() || SUGG[0];
-  $('#create').classList.remove('on');
+  $('#create').classList.remove('on'); leaveCreate();
   Object.assign(G, { ruhm: 0, chRuhm: 0, qi: 0, runes: [], done: false, stats: { kills: 0, time: 0, deaths: 0 }, time: 0 });
   G.q = null; dlg.queue = []; dlg.cur = null;
   setupChapter(1, 0);
@@ -611,13 +711,9 @@ function updateCamera(dt) {
 }
 let shakeT = 0;
 function titleCamera(dt, t) {
-  if (state === 'create') {
-    const P = G.player;
-    P.yaw += angDiff(P.yaw, 0.35) * Math.min(1, dt * 3);
-    const fx_ = Math.sin(P.yaw), fz = Math.cos(P.yaw);
-    camera.position.set(P.pos.x + fx_ * 3.2 - fz * 0.9, P.pos.y + 1.15, P.pos.z + fz * 3.2 + fx_ * 0.9);
-    camera.lookAt(P.pos.x - fz * 0.9, P.pos.y + 0.7, P.pos.z + fx_ * 0.9);
-  } else {
+  if (state === 'create') createCamera(dt);
+  else {
+    if (camera.view && camera.view.enabled) camera.clearViewOffset();
     const a = t * 0.04;
     camera.position.set(Math.sin(a) * 62, 26, Math.cos(a) * 62);
     camera.lookAt(0, 7, -4);
@@ -647,8 +743,31 @@ function markerPos() {
   }
   return null;
 }
+// Schwebende Rauten über allen Zielen einer Aufgabe (z. B. jedes Huhn). Sie
+// werden immer obenauf gezeichnet, auch wenn Amy oder ein Haus davor steht.
+const tagMarks = new Map();
+let tagGeo = null, tagMat = null;
+function updateTagMarks() {
+  const m = G.marker, live = new Set();
+  if (m && m.type === 'tag' && !G.cardOn) {
+    for (const e of G.enemies) {
+      if (e.tag !== m.tag || !e.alive || e.caught) continue;
+      live.add(e);
+      let mk = tagMarks.get(e);
+      if (!mk) {
+        tagGeo ||= new THREE.OctahedronGeometry(0.16, 0);
+        tagMat ||= new THREE.MeshBasicMaterial({ color: '#ffd34d', depthTest: false, transparent: true, opacity: 0.95, fog: false });
+        mk = new THREE.Mesh(tagGeo, tagMat); mk.scale.set(1, 1.6, 1); mk.renderOrder = 10; scene.add(mk); tagMarks.set(e, mk);
+      }
+      mk.position.set(e.pos.x, e.pos.y + e.h + 0.55 + Math.sin(G.time * 4 + e.id) * 0.08, e.pos.z);
+      mk.rotation.y = G.time * 2.5;
+    }
+  }
+  for (const [e, mk] of tagMarks) if (!live.has(e)) { scene.remove(mk); tagMarks.delete(e); }
+}
 const mv3 = new THREE.Vector3();
 function updateHUD(dt) {
+  updateTagMarks();
   const P = G.player;
   if (!hud.compassBuilt) buildCompass();
   $('#hSub').textContent = `Alter ${HERO_STAGE[G.chapter].age} · ${fmtM(P.h)}`;

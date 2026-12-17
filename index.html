@@ -77,15 +77,34 @@ button{font:inherit;color:inherit;cursor:pointer}
     <button class="btn main" id="bNew">Neue Saga beginnen</button>
     <button class="btn" id="bCont" style="display:none">Fortsetzen<small id="contInfo"></small></button>
     <button class="btn" id="bHelp">Steuerung</button>
-    <button class="btn" id="bInstall" style="display:none">Als App installieren<small>Eigenes Fenster, Symbol auf dem Desktop, läuft auch ohne Internet</small></button>
+    <button class="btn" id="bInstall">Als App installieren<small>Symbol auf dem Home-Bildschirm, läuft auch ohne Internet</small></button>
     <div class="foot"><span class="keyb">Am besten mit Tastatur und Maus</span><span class="touchonly">Am Handy im Querformat spielen</span> · Ton an · ca. 1 Stunde Spielzeit<br><span id="fassung">Version 1</span> · Spielstand bleibt bei Updates erhalten</div>
   </div>
 </div>
 
 <!-- Charaktererstellung -->
 <style>
-#create{align-items:flex-end;justify-content:flex-start;padding:clamp(14px,4vw,48px);background:linear-gradient(90deg,rgba(8,12,16,.92),rgba(8,12,16,.55) 45%,rgba(8,12,16,0) 70%)}
-#create .box{width:min(460px,94vw);max-height:100%;overflow:auto}
+#create{align-items:stretch;justify-content:flex-start;padding:clamp(10px,3vw,40px);background:linear-gradient(90deg,rgba(8,12,16,.92),rgba(8,12,16,.6) 38%,rgba(8,12,16,0) 60%);touch-action:none}
+#create .box{width:min(440px,50vw);max-height:100%;overflow:auto;align-self:center;touch-action:pan-y;padding-right:6px}
+#crView{position:absolute;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:10px}
+#ageSeg{pointer-events:auto;display:flex;gap:4px;background:rgba(10,14,18,.7);border:1px solid var(--line);border-radius:22px;padding:4px}
+#ageSeg button{border:0;background:none;color:var(--dim);font:inherit;font-weight:700;padding:6px 14px;border-radius:18px;min-height:36px}
+#ageSeg button.sel{background:var(--gold);color:#1b130b}
+#crView .dreh{font-size:13px;color:var(--dim);margin-top:6px;text-shadow:0 1px 4px #000}
+.chip.tog.on{border-color:var(--gold);background:#3a2a14;color:var(--ink)}
+.chip.sel{border-color:var(--gold);background:#3a2a14}
+@media (max-aspect-ratio:1/1){
+  #create{align-items:flex-end;justify-content:center;background:linear-gradient(0deg,rgba(8,12,16,.95),rgba(8,12,16,.75) 42%,rgba(8,12,16,0) 58%)}
+  #create .box{width:100%;max-height:50vh;align-self:flex-end}
+}
+@media (max-height:520px),(max-width:520px){
+  #create h2{font-size:22px}#create p{display:none}#create label{margin:8px 0 4px;font-size:14px}
+  #nameIn{font-size:16px;padding:7px 10px}
+  #sugg{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}#sugg .chip{flex:none}
+  .chip{padding:5px 11px;min-height:34px;font-size:14px}
+  .sw{gap:7px}.sw button{width:34px;height:34px}
+  #create .btn{min-height:40px;padding:6px 14px;margin:6px 0}
+}
 #create h2{font-size:30px;margin-bottom:4px}
 #create p{color:var(--dim);margin:0 0 16px}
 #create label{display:block;font-weight:700;margin:14px 0 6px;color:var(--gold)}
@@ -105,12 +124,39 @@ button{font:inherit;color:inherit;cursor:pointer}
     <label for="nameIn">Name</label>
     <input id="nameIn" maxlength="24" placeholder="Name der Heldin" autocomplete="off" spellcheck="false">
     <div class="chips" id="sugg"></div>
+    <label>Frisur</label>
+    <div class="chips" id="styleCh"></div>
     <label>Haarfarbe</label>
     <div class="sw" id="hairSw"></div>
+    <label>Augen</label>
+    <div class="sw" id="eyeSw"></div>
     <label>Hautton</label>
     <div class="sw" id="skinSw"></div>
-    <button class="btn main" id="bStart" style="margin-top:22px">Die Saga beginnt<small>Kapitel 1 · Kindheit</small></button>
+    <div class="chips"><button class="chip tog" id="frkT">Sommersprossen</button></div>
+    <button class="btn main" id="bStart" style="margin-top:16px">Die Saga beginnt<small>Kapitel 1 · Kindheit</small></button>
     <button class="btn" id="bBack">Zurück</button>
+  </div>
+  <div id="crView"><div id="ageSeg"><button data-a="1" class="sel">Kind</button><button data-a="3">Jugend</button><button data-a="5">Erwachsen</button></div><div class="dreh">Ziehen zum Drehen</div></div>
+</div>
+
+<!-- Installieren -->
+<style>
+#inst{z-index:40;align-items:center;justify-content:center;background:rgba(5,8,11,.72);padding:16px}
+#inst .box{width:min(460px,94vw);max-height:92vh;overflow:auto;background:#121a21;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+#inst h2{font-size:24px;margin:0 0 6px}
+#inst p{margin:6px 0;color:var(--ink)}
+#inst ol{margin:8px 0 6px;padding-left:22px}#inst li{margin:6px 0}
+#inst .klein{color:var(--dim);font-size:14px}
+#inst .sym{display:inline-block;border:1px solid var(--line);border-radius:5px;padding:0 6px;margin:0 2px;font-weight:700}
+</style>
+<div id="inst" class="ov" role="dialog" aria-modal="true" aria-labelledby="instH">
+  <div class="box">
+    <h2 id="instH">Saga aufs Handy holen</h2>
+    <p>Als App auf dem Home-Bildschirm startet die Saga im Vollbild, läuft ohne Internet, und dein Spielstand bleibt sicher.</p>
+    <div id="instHow"></div>
+    <button class="btn main" id="instGo" style="display:none">Jetzt installieren</button>
+    <button class="btn" id="instLater">Später</button>
+    <button class="btn" id="instNever">Nicht mehr anzeigen<small>Über „Als App installieren“ im Titel kommst du jederzeit wieder hierher.</small></button>
   </div>
 </div>
 
@@ -132,7 +178,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 #quest{position:absolute;right:18px;top:16px;width:min(340px,40vw);text-align:right;text-shadow:0 1px 5px #000}
 #quest .ch{font-size:13px;color:var(--gold);letter-spacing:.06em}
 #quest .qt{font-family:'Cinzel',serif;font-weight:800;font-size:19px;margin:2px 0}
-#quest .ob{font-size:16px;color:var(--ink)}
+#quest .ob{font-size:16px;color:var(--ink);transform-origin:right center}
+#quest .ob.puls{animation:puls .8s ease-out}
+@keyframes puls{0%{transform:scale(1.35);color:var(--gold)}100%{transform:scale(1)}}
 #quest .ob::before{content:"◆ ";color:var(--gold)}
 #compass{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:min(420px,46vw);height:30px;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.35);-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
 #compass span{position:absolute;top:4px;transform:translateX(-50%);font-weight:800;font-size:14px;text-shadow:0 1px 3px #000}

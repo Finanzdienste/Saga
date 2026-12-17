@@ -109,6 +109,8 @@ test('Handy: Knöpfe erscheinen, Stick läuft, Schlag schlägt, Reden-Knopf rede
   const kontext = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const { seite, fehler } = await neueSeite(kontext);
   assert.ok(await seite.evaluate(() => document.body.classList.contains('touch')), 'Handy erkannt');
+  // erst das Installations-Pop-up wegtippen
+  await seite.tap('#instLater');
   await seite.tap('#bNew');
   await seite.fill('#nameIn', 'Handyheldin');
   await seite.tap('#bStart');
@@ -195,4 +197,163 @@ test('Wucht im Kampf: Schwungspur, Trefferstopp, Rutschen beim Fallen, Zeitlupe 
   assert.ok(r.schritte >= 3, `Schritte zu hören (${r.schritte})`);
   assert.deepEqual(fehler, []);
   await kontext.close();
+});
+
+// Dialoge, Kapitelkarte und Überblendung durchklicken
+async function weiterKlicken(seite) {
+  for (let i = 0; i < 60; i++) {
+    const offen = await seite.evaluate(() => document.getElementById('dlg').style.display === 'block' || window.__saga.G.cardOn || window.__saga.G.fading);
+    if (!offen) return;
+    await seite.evaluate(() => window.__saga.run(2, 1 / 30, ['KeyE']));
+    await seite.waitForTimeout(120);
+  }
+}
+
+test('Hühnerjagd: jedes Huhn ist zu fangen, der Zähler springt sofort, Amy hält es hoch, dann sitzt es im Stall', async () => {
+  // Tobi, 17.12.2026: „die Hühner sind immer despawnt, wenn man sich genähert hat, ohne dass es als gefangen gezählt hat“
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext);
+  await seite.click('#bNew');
+  await seite.fill('#nameIn', 'Hühnerheldin');
+  await seite.click('#bStart');
+  await weiterKlicken(seite);
+  await seite.evaluate(async () => {
+    const s = window.__saga, G = s.G;
+    const { QUESTS } = await import('./js/quests.js');
+    s.startQuest(QUESTS[1].findIndex((q) => q.id === 'huehner')); s.placeAtCheckpoint();
+    const n = G.npcs.gunnhild; G.player.place(n.pos.x + Math.sin(n.yaw) * 1.6, n.pos.z + Math.cos(n.yaw) * 1.6, 0);
+    s.run(3); s.run(1, 1 / 30, ['KeyE']);
+  });
+  await weiterKlicken(seite);
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, P = G.player, out = [];
+    const huehner = G.enemies.filter((e) => e.tag === 'huhn');
+    for (const h of huehner) {
+      // ohne Rennen, nur gehen: von schräg hinten auf das Huhn zu
+      P.place(h.pos.x + 5, h.pos.z + 5, 0);
+      let f = 0, raute = false;
+      for (; f < 600 && h.tag === 'huhn'; f++) {
+        s.setCam(Math.atan2(h.pos.x - P.pos.x, h.pos.z - P.pos.z), 0.3);
+        s.keys.add('KeyW'); s.run(1);
+        raute ||= G.scene.children.some((m) => m.isMesh && m.renderOrder === 10 && m.material.depthTest === false && Math.hypot(m.position.x - h.pos.x, m.position.z - h.pos.z) < 0.01);
+      }
+      s.keys.delete('KeyW');
+      const zaehler = document.getElementById('qO').textContent;
+      const toast = [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|');
+      s.run(4);
+      const hoch = h.pos.y - P.pos.y;
+      s.run(40);
+      out.push({ f, zaehler, toast, hoch, raute, stall: Math.hypot(h.pos.x - 10, h.pos.z - 34), dabei: G.enemies.includes(h) });
+    }
+    return { out, count: G.q ? G.q.count : null, q: G.q && G.q.def.id };
+  });
+  r.out.forEach((h, i) => {
+    assert.ok(h.f < 600, `Huhn ${i + 1} gefangen (nach ${h.f} Bildern)`);
+    assert.ok(h.raute, `Huhn ${i + 1} hat eine Raute, die man durch Amy hindurch sieht`);
+    assert.match(h.zaehler, new RegExp(`\\(${i + 1}/6\\)`), `Zähler springt sofort auf ${i + 1}`);
+    assert.match(h.toast, new RegExp(`Huhn gefangen! ${i + 1} von 6`));
+    assert.ok(h.hoch > 0.5, `Amy hält Huhn ${i + 1} hoch (${h.hoch.toFixed(2)} m)`);
+    assert.ok(h.dabei && h.stall < 6, `Huhn ${i + 1} sitzt danach im Stall (${h.stall.toFixed(1)} m)`);
+  });
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Figurenbauer: Figur steht sichtbar neben dem Feld, jede Wahl ändert sie sofort, Amy ist voreingestellt', async () => {
+  // Tobi, 17.12.2026: „beim Figurenkonfigurator rechts die Figur sichtbar, damit man sehen kann, wie sich Entscheidungen zu Hautfarbe usw. auswirken“
+  for (const [w, h, handy] of [[1280, 720, false], [844, 390, true], [390, 844, true]]) {
+    const kontext = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: handy, isMobile: handy });
+    const { seite, fehler } = await neueSeite(kontext, '?debug&noinst');
+    await seite.click('#bNew');
+    await seite.evaluate(() => window.__saga.run(30));
+    const lage = () => seite.evaluate(() => {
+      const s = window.__saga, G = s.G, P = G.player, cam = G.camera;
+      cam.updateMatrixWorld();
+      const mitte = P.pos.clone(); mitte.y += P.h * 0.5; mitte.project(cam);
+      const kopf = P.pos.clone(); kopf.y += P.h; kopf.project(cam);
+      const fuss = P.pos.clone().project(cam);
+      const b = document.querySelector('#create .box').getBoundingClientRect();
+      const px = (v) => [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight];
+      return { mitte: px(mitte), kopf: px(kopf), fuss: px(fuss), box: { r: b.right, t: b.top }, hoch: innerHeight >= innerWidth };
+    });
+    const l = await lage();
+    if (l.hoch) assert.ok(l.fuss[1] < l.box.t, `${w}×${h}: Figur über dem Feld (Füße ${l.fuss[1].toFixed(0)} < ${l.box.t.toFixed(0)})`);
+    else assert.ok(l.mitte[0] > l.box.r, `${w}×${h}: Figur rechts neben dem Feld (${l.mitte[0].toFixed(0)} > ${l.box.r.toFixed(0)})`);
+    assert.ok(l.kopf[1] > 0 && l.fuss[1] < h, `${w}×${h}: ganze Figur im Bild`);
+    assert.ok(l.fuss[1] - l.kopf[1] > h * 0.25, `${w}×${h}: Figur groß genug (${(l.fuss[1] - l.kopf[1]).toFixed(0)} px)`);
+    // Amy voreingestellt
+    const look = await seite.evaluate(() => ({ ...window.__saga.G.look }));
+    assert.deepEqual(look, { hair: 'kastanie', skin: '#f3d3bd', eyes: '#4f7286', style: 'locken', freckles: true });
+    if (!handy) {
+      // jede Wahl baut die Figur neu
+      const vorher = await seite.evaluate(() => window.__saga.G.player.model.root.uuid);
+      await seite.click('#eyeSw button[data-e="#5b7a4e"]');
+      await seite.click('#frkT');
+      await seite.click('#styleCh .chip[data-st="bun"]');
+      await seite.click('#ageSeg button[data-a="5"]');
+      await seite.evaluate(() => window.__saga.run(30));
+      const nachher = await seite.evaluate(() => ({ id: window.__saga.G.player.model.root.uuid, look: { ...window.__saga.G.look }, h: window.__saga.G.player.h }));
+      assert.notEqual(nachher.id, vorher, 'Figur neu gebaut');
+      assert.equal(nachher.look.eyes, '#5b7a4e'); assert.equal(nachher.look.freckles, false); assert.equal(nachher.look.style, 'bun');
+      assert.ok(nachher.h > 1.8, 'Vorschau als Erwachsene');
+      const l5 = await lage();
+      assert.ok(l5.kopf[1] > 0 && l5.mitte[0] > l5.box.r, 'auch die Erwachsene steht ganz im Bild neben dem Feld');
+      // Start: Kind mit gewähltem Aussehen, im Spielstand gemerkt
+      await seite.fill('#nameIn', 'Amy');
+      await seite.click('#bStart');
+      await seite.evaluate(() => window.__saga.run(5));
+      const st = await seite.evaluate(() => ({ save: JSON.parse(localStorage.getItem('saga-schildmaid-v1')), h: window.__saga.G.player.h, view: !!(window.__saga.G.camera.view && window.__saga.G.camera.view.enabled) }));
+      assert.equal(st.save.look.style, 'bun'); assert.equal(st.save.look.eyes, '#5b7a4e');
+      assert.ok(st.h < 1.3, 'Spiel beginnt als Kind');
+      assert.ok(!st.view, 'Kamera im Spiel wieder normal');
+    }
+    assert.deepEqual(fehler, []);
+    await kontext.close();
+  }
+});
+
+test('alter Spielstand ohne Frisur und Augen lädt weiter', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await kontext.addInitScript(() => {
+    if (!sessionStorage.getItem('gesetzt')) {
+      sessionStorage.setItem('gesetzt', '1');
+      localStorage.setItem('saga-schildmaid-v1', JSON.stringify({ v: 1, name: 'Altheldin', look: { hair: 'blond', skin: '#eac0a0' }, ch: 2, qi: 1, ruhm: 120, chRuhm: 20, runes: [], stats: { kills: 3, time: 100, deaths: 0 }, done: false }));
+    }
+  });
+  const { seite, fehler } = await neueSeite(kontext);
+  assert.match(await seite.textContent('#contInfo'), /Altheldin · Kapitel 2/);
+  await seite.click('#bCont');
+  await weiterKlicken(seite);
+  await seite.evaluate(() => window.__saga.run(10));
+  const r = await seite.evaluate(() => ({ ch: window.__saga.G.chapter, look: window.__saga.G.look, ok: !!window.__saga.G.player.model }));
+  assert.equal(r.ch, 2); assert.equal(r.look.hair, 'blond'); assert.ok(r.ok);
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Installieren: Pop-up erklärt es auf dem Handy, Später schließt, „Nicht mehr anzeigen“ hält', async () => {
+  // Tobi, 17.12.2026: „Natürlich mit Pop up, wie sie's auf ihrem Handy installiert“ – „in der App soll's ein Pop-up geben“
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const kontext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: iphone });
+  const { seite, fehler } = await neueSeite(kontext);
+  assert.ok(await seite.isVisible('#inst'), 'Pop-up erscheint von selbst');
+  assert.match(await seite.textContent('#instHow'), /Zum Home-Bildschirm/);
+  await seite.tap('#instLater');
+  assert.ok(!(await seite.isVisible('#inst')), 'Später schließt');
+  await seite.tap('#bInstall');
+  assert.ok(await seite.isVisible('#inst'), 'Titel-Knopf öffnet es wieder');
+  await seite.tap('#instNever');
+  await seite.reload();
+  await seite.waitForFunction(() => document.getElementById('load').style.display === 'none', null, { timeout: 120000 });
+  await seite.waitForTimeout(200);
+  assert.ok(!(await seite.isVisible('#inst')), 'nach „Nicht mehr anzeigen“ bleibt es zu');
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+  // am Laptop nicht von selbst
+  const k2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const s2 = await neueSeite(k2);
+  await s2.seite.waitForTimeout(200);
+  assert.ok(!(await s2.seite.isVisible('#inst')), 'am Laptop kein Pop-up von selbst');
+  assert.ok(await s2.seite.isVisible('#bInstall'), 'aber der Knopf im Titel ist da');
+  await k2.close();
 });

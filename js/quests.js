@@ -137,7 +137,7 @@ export const QUESTS = {
         G.say([['gunnhild', 'Oh nein, oh nein! Meine Hühner sind ausgebüxt! Sechs Stück, überall im Dorf!'], ['gunnhild', 'Kannst du sie einfangen? Lauf einfach in sie hinein, dann hast du sie.']], () => {
           for (const [x, z] of [[-14, 14], [28, 12], [-6, -10], [20, -12], [-18, 40], [34, 38]]) G.spawn('chicken', x, z, { tag: 'huhn' });
           G.objective('Fange die Hühner', 0, 6); G.markTag('huhn');
-          G.hint('Tipp: Mit Shift rennst du, mit der Leertaste machst du einen Satz nach vorn.');
+          G.hint('Tipp: Hühner werden schnell müde. Bleib dran, dann bleiben sie japsend stehen. Mit Shift rennst du.');
         });
         return true;
       },
@@ -146,11 +146,20 @@ export const QUESTS = {
         const P = G.player;
         for (const e of G.enemies) {
           if (e.tag !== 'huhn' || e.caught) continue;
-          if (Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < e.radius + P.radius + 0.45) {
-            e.caught = true; G.snd.cluck(); G.snd.pickup(); G.fx.burst(e.pos.clone().setY(e.pos.y + 0.3), '#ffffff', 14, 2.5, 0.07, 0.7, 2, 4);
-            const x = PL.pen[0] - 3 + Math.random() * 5, z = PL.pen[1] - 2 + Math.random() * 3;
-            e.pos.set(x, heightAt(x, z), z); e.home.copy(e.pos); e.tag = 'huhn-ok';
+          // großzügig: wer das Huhn fast berührt, hat es
+          if (Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < e.radius + P.radius + 0.9) {
+            e.caught = true; e.tag = 'huhn-ok'; G.snd.cluck(); G.snd.pickup(); G.fx.burst(e.pos.clone().setY(e.pos.y + 0.3), '#ffffff', 14, 2.5, 0.07, 0.7, 2, 4);
             q.count++; G.objective('Fange die Hühner', q.count, 6);
+            G.toast(`Huhn gefangen! ${q.count} von 6`, 'big');
+            // Amy hält das Huhn hoch, dann flattert es zurück in den Stall
+            if (!P.act) P.startAct('lift', 0.9);
+            e.carry = 0.9;
+            e.onCarried = (h) => {
+              const x = PL.pen[0] - 3 + Math.random() * 5, z = PL.pen[1] - 2 + Math.random() * 3;
+              G.fx.sparkle(h.pos.clone(), '#fff2c0', 10);
+              h.pos.set(x, heightAt(x, z), z); h.home.copy(h.pos); h.sync();
+              G.fx.sparkle(h.pos.clone().setY(h.pos.y + 0.4), '#fff2c0', 10);
+            };
             if (q.count >= 6) { q.stage = 2; G.say([['gunnhild', 'Alle wieder da! Du bist flinker als ein Wiesel, {name}!']], () => q.finish()); }
           }
         }

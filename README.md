@@ -7,9 +7,10 @@ breiter und stärker – am Ende ist sie eine zwei Meter große Schildmaid.
 
 **Adresse:** https://finanzdienste.github.io/Saga/
 
-Läuft im Browser am Laptop (Tastatur und Maus), lässt sich über „Als App
-installieren“ auf dem Titelbildschirm als eigenes Programm installieren und
-startet nach dem ersten Laden auch ohne Internet. Updates kommen von selbst,
+Läuft im Browser am Laptop (Tastatur und Maus) und am Handy oder Tablet
+(Touch). „Als App installieren“ auf dem Titelbildschirm erklärt, wie man sie
+auf den Home-Bildschirm oder als Programm holt; am Handy kommt das Fenster beim
+ersten Start von selbst. Nach dem ersten Laden startet sie auch ohne Internet. Updates kommen von selbst,
 der Spielstand bleibt dabei erhalten.
 
 Keine Abhängigkeiten zur Laufzeit, kein Bauschritt. Three.js (0.187.0) und
@@ -117,9 +118,100 @@ Schaden; die Kampfwerte sind unverändert. Geprüft in `tests/spiel.test.mjs`
 („Wucht im Kampf: …“): Schwungspur mit Punkten, Trefferstopp, Rutschen,
 Zeitlupe, Schritte – gegen Version 2 rot.
 
+## Hühner, Installieren und Amys Aussehen (Version 4, 17.12.2026)
+
+### Hühnerjagd
+
+> Tobi, 17.12.2026: *„Bei der Übung vorhin sind die Hühner übrigens irgendwie
+> immer despawnt wenn man sich genähert hat ohne dass es als gefangen gezählt
+> hat. Außerdem sah das laufen mega ulkig aus“* – und nach der ersten Erklärung:
+> *„Nein, es ist wie ich gesagt hab, der Zähler oben rechts war sichtbar und ist
+> nicht hochgesprungen.“*
+
+**Ursache:** Das Huhn floh geradeaus vor Amy her und blieb etwa 2,5 m vor ihr.
+Aus der tiefen Kamera hinter Amy lag es genau hinter ihrem Körper, sah also
+„verschwunden“ aus, und weil es gleich schnell war, kam Amy nie nah genug heran
+(Fangabstand 0,45 m). Gezählt wurde deshalb nichts. Nachgestellt im Test-Browser:
+in Version 2 hing die Jagd 8 s lang bei 2,6 m Abstand.
+
+**Jetzt** (`js/entities.js`, `js/quests.js`, `js/models.js`, `js/main.js`):
+- Über jedem noch freien Huhn schwebt eine goldene Raute, die immer obenauf
+  gezeichnet wird, auch durch Amy und Häuser hindurch.
+- Hühner fliehen schräg zur Seite statt geradeaus und werden nach 2,6 s Flucht
+  müde („japs!“): 1,6 s bleiben sie stehen.
+- Fangabstand 0,9 m statt 0,45 m. Beim Fangen springt der Zähler sofort und
+  pulsiert, groß erscheint „Huhn gefangen! n von 6“, Amy hält das zappelnde Huhn
+  über den Kopf, dann landet es mit Glitzern im Stall.
+- Neues Huhn: runder Körper, Flügel klappen seitlich auf (vorher drehten sie wie
+  ein Propeller), Schwanzfedern, Kamm, Kniegelenk, Kopf ruckt beim Laufen.
+- Der Staub beim Rennen ist kleiner (vorher große Wolken bei jedem Schritt).
+
+**Geprüft:** `tests/spiel.test.mjs`, „Hühnerjagd: …“: alle sechs Hühner nur
+gehend gefangen, Raute über jedem, Zähler und Meldung sofort, Huhn hochgehalten,
+danach im Stall. Gegen Version 3 rot.
+
+### Installieren als App
+
+> Tobi, 17.12.2026: *„Kann ich Amy schon den link schicken? Natürlich mit Pop up
+> wie sies auf ihrem Handy installiert und so“* – *„Also in der app solls in Pop
+> up geben“*
+
+**Vorher** gab es nur in Chrome am Laptop einen Knopf „Als App installieren“.
+**Jetzt** öffnet sich auf Handy und Tablet beim ersten Start ein Fenster „Saga
+aufs Handy holen“ mit den Schritten für das jeweilige Gerät: iPhone/iPad in
+Safari (Teilen → Zum Home-Bildschirm, mit dem Hinweis, die Saga danach nur noch
+über das Symbol zu starten), Chrome auf dem iPhone, Android (Knopf „Jetzt
+installieren“ oder ⋮ → App installieren), Samsung-Browser, Mac-Safari (Ablage →
+Zum Dock), Chrome/Edge am Laptop, und in WhatsApp/Instagram der Hinweis, den
+Link erst in Safari oder Chrome zu öffnen. „Später“ schließt es, „Nicht mehr
+anzeigen“ merkt sich das (`saga-install-nein`). Der Knopf „Als App
+installieren“ im Titel öffnet es jederzeit wieder; ist die Saga installiert,
+verschwindet er. **Warum:** Nur vom Home-Bildschirm aus bleibt der Spielstand
+auf dem iPhone sicher (siehe Spielstand). **Geprüft:** „Installieren: …“.
+
+### Amys Aussehen und der Figurenbauer
+
+> Tobi, 17.12.2026 (mit Fotos von Amy): *„Das ist Amy. Die Figur soll möglichst
+> aussehen wie sie. Außerdem soll beim Figurenkonfigurator rechts die Figur
+> sichtbar sein damit man sehen kann wie sich Entscheidungen zu Hautfarbe usw
+> auswirken. Außerdem soll man später seine Outfits wechseln können usw.
+> Kleidung kann ja auch Items sein usw. Wir können ja ne dark Romance love Story
+> mit einem Charakter namens Tobi einbauen der iwie meine Eigenschaften hat oder so“*
+
+**Die Fotos liegen nicht im Repo** (es ist öffentlich); übernommen sind nur
+Merkmale: lange, lockige, kastanien- bis kupferbraune Haare, helle Haut mit
+Sommersprossen, graublaue Augen, rundes, weiches Gesicht, volle Lippen.
+
+**Vorher:** blonde Zöpfe als Voreinstellung, fünf Haarfarben, fünf Hauttöne;
+die Figur stand halb hinter dem Feld, am Handy ganz verdeckt, oft stand ein
+Dorfbewohner davor.
+
+**Jetzt** (`js/models.js`, `js/main.js`, `index.html`):
+- Neue Frisur „Lange Locken“ (Lockenkranz, fünf Lockensträhnen, die nach
+  Kapitel länger werden und beim Laufen federn), Haarfarben Kastanie und Kupfer,
+  Augenfarbe (graublau, blau, grün, braun) mit Pupille, Sommersprossen,
+  weicheres Frauengesicht mit Lippen, freundlichen Brauen und hellem Kinn.
+- **Voreinstellung ist Amy**: Locken, Kastanie, helle Haut, graublaue Augen,
+  Sommersprossen.
+- Figurenbauer: Die Figur steht groß im freien Teil des Bildschirms, am Laptop
+  und Handy quer rechts neben dem Feld, am Handy hochkant darüber. Jede Wahl
+  baut sie sofort neu. Umschalter Kind/Jugend/Erwachsen zeigt, wie sie
+  aufwächst; Ziehen dreht die Figur. Dorfbewohner sind solange ausgeblendet.
+- Alte Spielstände ohne Frisur/Augen laden weiter mit den Zöpfen von früher.
+
+**Geprüft:** „Figurenbauer: …“ (in drei Bildschirmgrößen: Figur ganz im Bild
+und neben bzw. über dem Feld, Wahl baut neu, Aussehen im Spielstand) und „alter
+Spielstand ohne Frisur und Augen lädt weiter“.
+
+**Für später notiert:** Outfits wechseln und Kleidung als Gegenstände kommen
+mit Ausrüstung und Inventar (Version 11). Die Liebesgeschichte mit einer Figur
+„Tobi“ kommt mit Gefährten und Story (Version 13): nur mit der erwachsenen
+Heldin, düster-romantisch, aber nicht explizit; Tobis Eigenschaften fragen wir
+dann bei ihm ab.
+
 ## Dateien
 
-- `index.html` – Oberfläche (Titel, Heldin-Erstellung, HUD, Dialoge, Menüs)
+- `index.html` – Oberfläche (Titel, Figurenbauer, Installations-Pop-up, HUD, Dialoge, Menüs)
 - `js/main.js` – Spielschleife, Kamera, Eingabe, Kapitel, Speichern, `FASSUNG`
 - `js/world.js` – Gelände (Höhenfunktion), Dorf, Lager, Insel, Bäume, Kollisionen, Orte `PL`
 - `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn), Waffen, Schiff, Requisiten, `HERO_STAGE`
@@ -186,15 +278,16 @@ und bekommt unten einen eigenen Abschnitt.
 | Version | Inhalt | Stand |
 |---|---|---|
 | 3 | Echte Animationen (Gelenke, weiche Übergänge, Zopf/Umhang), Wucht im Kampf (Trefferstopp, Wackeln, Funken, Zeitlupe) | erledigt |
-| 4 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | offen |
-| 5 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | offen |
-| 6 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
-| 7 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
-| 8 | Schönere Welt (Gras, Wasser, Wolken, Licht je Kapitel), Musik (erzeugt, offline) | offen |
-| 9 | Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
-| 10 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Fähigkeiten-Baum | offen |
-| 11 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier), Springen und Klettern | offen |
-| 12 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende), Nebenaufgaben + Reiten | offen |
+| 4 | Hühner-Fix, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen (Tobis Rückmeldungen vom 17.12., vorgezogen) | erledigt |
+| 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | offen |
+| 7 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
+| 8 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
+| 9 | Schönere Welt (Gras, Wasser, Wolken, Licht je Kapitel), Musik (erzeugt, offline) | offen |
+| 10 | Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
+| 11 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
+| 12 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier), Springen und Klettern | offen |
+| 13 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
 
 ## Offen (Stand 17.12.2026)
 
@@ -204,9 +297,11 @@ Bekannt:
   ohne Grafikkarte. Bildrate auf echten Geräten unbekannt.
 - Balancing nur mit einer Test-Heldin geprüft, die stumpf zuschlägt (Bosse
   ab Kapitel 3 knapp, Hrafn und Riese ohne Ausweichen nicht zu schaffen).
-- Keine Musikdateien, Klänge sind erzeugt; Musik kommt in Version 8.
+- Keine Musikdateien, Klänge sind erzeugt; Musik kommt in Version 9.
 - Die Bewegungen der Figuren (Version 3) sind nur auf Standbildern und im
   Test-Browser angesehen, nicht im flüssigen Spiel auf einem Gerät.
+- Die Installationsschritte (Version 4) sind nach den Menüs der Browser
+  geschrieben, aber auf keinem echten iPhone oder Android-Handy durchgetippt.
 - Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
@@ -214,3 +309,4 @@ Bekannt:
 - **1** (17.12.2026): erste Fassung, alle fünf Kapitel, installierbar und offline (nur als Artefakt ausgeliefert).
 - **2** (17.12.2026): Handy-Steuerung; erste Fassung in diesem Repo.
 - **3** (17.12.2026): Figuren mit Gelenken und echten Bewegungen, Wucht im Kampf, Bitte um dauerhaften Speicher.
+- **4** (17.12.2026): Hühnerjagd repariert, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen als Voreinstellung.

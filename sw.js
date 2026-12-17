@@ -8,7 +8,7 @@
  * VERSION zusammen mit FASSUNG in js/main.js hochzählen (s1 ↔ 1, s2 ↔ 2, …).
  */
 
-const VERSION = 's3';
+const VERSION = 's4';
 const CACHE = `saga-${VERSION}`;
 
 const SHELL = [
