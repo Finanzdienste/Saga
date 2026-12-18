@@ -7,6 +7,12 @@
 -- Regel: (gen, rang) gewinnt – gen = Beginn der Saga (neu begonnene Saga ersetzt die alte),
 -- rang = vollendet, Kapitel, Aufgabe, Ruhm, Spielzeit (siehe rang() in js/sync.js).
 -- Die Tabelle ist ohne Richtlinien gesperrt; anon darf nur die zwei Funktionen aufrufen.
+--
+-- Seit dem 18.12.2026 (Version 7) hängt an der Tabelle der Trigger saga_nutzung aus Tobis
+-- Übersicht „Meine Apps“ (Repo Finanzdienste/Apps, tools/apps-uebersicht.sql): je Spielstand
+-- und zwei Minuten Uhrzeit, Spielzeit, Kapitel und Aufgabe in saga_nutzung. Er fängt jeden
+-- eigenen Fehler ab; am Speichern ändert er nichts. Im Spiel steht das unter „Auf allen
+-- Geräten spielen“.
 
 create table if not exists public.saga_spielstaende (
   code_hash bytea primary key,

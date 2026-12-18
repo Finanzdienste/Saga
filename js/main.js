@@ -13,7 +13,7 @@ import { Intro } from './intro.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 6;
+export const FASSUNG = 7;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
