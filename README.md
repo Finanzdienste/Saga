@@ -319,6 +319,32 @@ früher …“, danach Kapitel 1 als Kind, Spielstand angelegt) und „Vorspann:
 übrigen Tests überspringen den Vorspann (`vorspannWeg`). Bilder in vier
 Bildschirmgrößen im Test-Browser angesehen.
 
+## Tobi sieht, ob gespielt wird (Version 7, 18.12.2026)
+
+> Tobi, 18.12.2026: *„Ich will das Wikinger Spiel, also obs genutzt wird usw
+> auch in der Master Übersicht haben“*
+
+**Vorher** stand das Spiel nicht in Tobis Übersicht „Meine Apps“
+(https://finanzdienste.github.io/Apps/, Repo Finanzdienste/Apps).
+
+**Jetzt** steht es dort als Karte „Saga der Schildmaid“: wann zuletzt
+gespielt, wie weit (Kapitel, Aufgabe, Spielzeit, Version) und aufgeklappt die
+Spielzeiten je Tag. Das Spiel selbst schickt dafür nichts Neues – es ist der
+Abgleich aus Version 5. Ein Trigger in Supabase (`saga_nutzung`, definiert im
+Repo Apps, `tools/apps-uebersicht.sql`) merkt sich bei jedem Abgleich je zwei
+Minuten Uhrzeit, Spielzeit, Kapitel und Aufgabe. Er fängt jeden eigenen
+Fehler ab; am Speichern und an `saga_laden`/`saga_speichern` ändert sich
+nichts.
+
+**Im Spiel** steht im Fenster „Auf allen Geräten spielen“ unter der
+Erklärung: „Tobi sieht in seiner Übersicht, wann und wie weit gespielt
+wird.“ (`#syncTobi` in `index.html`). Gefragt wird nicht – wie bei Frag mal
+sind es nur Zeitpunkte und Fortschritt.
+
+**Geprüft:** `tests/spiel.test.mjs`, „Auf allen Geräten: Code eingeben …“
+(der Satz steht sichtbar im Fenster). Die Übersicht prüft
+`tests/test-apps.mjs` im Repo Apps.
+
 ## Dateien
 
 - `index.html` – Oberfläche (Titel, Figurenbauer, Vorspann, Installations-Pop-up, HUD, Dialoge, Menüs)
@@ -469,3 +495,4 @@ Bekannt:
 - **4** (17.12.2026): Hühnerjagd repariert, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen als Voreinstellung.
 - **5** (17.12.2026): ein Spielstand auf allen Geräten (Supabase), Rückfrage vor neuer Saga, Maus wird in der Pause freigegeben.
 - **6** (17.12.2026): Drachen-Vorspann mit Kamerafahrt, Feueratem, Zeitlupe und Standbild mit Untertitel; danach beginnt die Saga als Kind.
+- **7** (18.12.2026): Im Fenster „Auf allen Geräten spielen“ steht, dass Tobi in seiner Übersicht sieht, wann und wie weit gespielt wird.

@@ -558,6 +558,9 @@ test('Auf allen Geräten: Code eingeben, bei zwei verschiedenen Sagas wird gefra
   await seite.click('#bSync');
   assert.ok(await seite.isVisible('#sync'));
   assert.match(await seite.textContent('#syncCode'), /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/, 'eigener Code wird angezeigt');
+  // Version 7: Tobis Übersicht „Meine Apps“ zeigt, wann und wie weit gespielt wird – das steht hier
+  assert.ok(await seite.isVisible('#syncTobi'), 'sagt, dass Tobi sieht, wann und wie weit gespielt wird');
+  assert.equal(await seite.textContent('#syncTobi'), 'Tobi sieht in seiner Übersicht, wann und wie weit gespielt wird.');
   await seite.fill('#syncIn', 'k7qm xr4p 2htb');
   await seite.click('#syncGo');
   await seite.waitForSelector('#frage.on');
