@@ -62,7 +62,7 @@ export function initTouch(o) {
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   };
   btn('tAtk', 'KeyJ'); btn('tHvy', 'KeyK'); btn('tRoll', 'Space'); btn('tBlk', 'KeyQ', true);
-  btn('tAxe', 'KeyF'); btn('tRage', 'KeyR'); btn('tUse', 'KeyE');
+  btn('tAxe', 'KeyF'); btn('tRage', 'KeyR'); btn('tUse', 'KeyE'); btn('tLock', 'KeyT');
   document.getElementById('tPause').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); o.pause(); });
 
   return {

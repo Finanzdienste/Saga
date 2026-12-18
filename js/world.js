@@ -1,6 +1,7 @@
 // Welt: Gelände, Wasser, Himmel, Bäume, Gebäude, Kollisionen
 import * as THREE from 'three';
 import { clamp, lerp, smooth, fbm, noise2, rng, segDist } from './util.js';
+import { skyMaterial, buildCloudGroup, heightTexture, waterMaterial, detailTerrain, Grass } from './natur.js';
 
 export const WATER_Y = 0;
 
@@ -112,6 +113,14 @@ export class Colliders {
     const c = { t: 1, x, z, hx, hz, c: Math.cos(rot), s: Math.sin(rot), on: true, tag };
     const R = Math.hypot(hx, hz); this.insert(c, x - R, z - R, x + R, z + R); return c;
   }
+  // liegt (x, z) in einem Hindernis (mit Rand pad)? Für Gras in Häusern
+  inside(x, z, pad = 0) {
+    for (const c of this.near(x, z)) {
+      if (c.t === 0) { if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return true; }
+      else { const dx = x - c.x, dz = z - c.z, lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c; if (Math.abs(lx) < c.hx + pad && Math.abs(lz) < c.hz + pad) return true; }
+    }
+    return false;
+  }
   near(x, z) {
     const s = this.cell, i0 = Math.floor(x / s), j0 = Math.floor(z / s), out = new Set();
     for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
@@ -219,28 +228,20 @@ export class World {
     this.buildIsland();
     this.buildTrees();
     this.buildClouds();
+    this.buildGrass();
   }
 
+  // Himmel mit Verlauf, Dunst am Horizont und Sonne (Version 8)
   buildSky() {
-    const g = new THREE.SphereGeometry(900, 24, 12);
-    const col = new Float32Array(g.attributes.position.count * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.skyGeo = g;
-    this.sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-    this.sky.renderOrder = -1;
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), skyMaterial());
+    this.sky.renderOrder = -1; this.sky.frustumCulled = false;
     this.scene.add(this.sky);
   }
   setSkyColors(top, hor) {
-    const a = new THREE.Color(top), b = new THREE.Color(hor), c = new THREE.Color();
-    const p = this.skyGeo.attributes.position, col = this.skyGeo.attributes.color;
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i) / 900;
-      c.copy(b).lerp(a, clamp(y * 1.6, 0, 1));
-      if (y < 0) c.copy(b).multiplyScalar(0.92);
-      col.setXYZ(i, c.r, c.g, c.b);
-    }
-    col.needsUpdate = true;
+    const u = this.sky.material.uniforms; u.uTop.value.set(top); u.uHor.value.set(hor);
+    if (this.water) { const w = this.water.material.uniforms; w.uSky.value.set(top); w.uHor.value.set(hor); }
   }
+  setCloudColor(c) { const b = new THREE.Color(c); this.clouds.userData.mats.forEach((m, i) => m.color.copy(b).multiplyScalar([1, 0.9, 0.76][i])); }
 
   buildTerrain() {
     const S = 720, N = 230;
@@ -275,7 +276,7 @@ export class World {
     }
     g.setAttribute('color', new THREE.BufferAttribute(summer.slice(), 3));
     this.terrainColors = { summer, winter };
-    this.terrain = new THREE.Mesh(g, VCMAT);
+    this.terrain = new THREE.Mesh(g, detailTerrain(VCMAT));
     this.terrain.receiveShadow = true;
     this.scene.add(this.terrain);
   }
@@ -283,35 +284,37 @@ export class World {
     const a = this.terrain.geometry.attributes.color;
     a.array.set(on ? this.terrainColors.winter : this.terrainColors.summer);
     a.needsUpdate = true;
+    if (this.grass) this.grass.setVisible(!on);
   }
 
+  // Wasser: Wellen auf der Grafikkarte, spiegelt Himmel und Sonne, Schaum am Ufer
   buildWater() {
-    const g = new THREE.PlaneGeometry(1600, 1600, 60, 60); g.rotateX(-Math.PI / 2);
-    this.waterGeo = g;
-    this.waterBase = Float32Array.from(g.attributes.position.array);
-    this.water = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: '#2f6f8c', specular: '#9fd0e8', shininess: 60, transparent: true, opacity: 0.88, flatShading: true }));
+    const g = new THREE.PlaneGeometry(1600, 1600, 80, 80); g.rotateX(-Math.PI / 2);
+    this.water = new THREE.Mesh(g, waterMaterial());
+    this.water.material.uniforms.tH.value = heightTexture(heightAt);
     this.water.position.y = WATER_Y - 0.2;
-    this.water.receiveShadow = true;
+    this.water.frustumCulled = false;
     this.scene.add(this.water);
   }
+  // Gras nur auf grünem Boden, nicht in Häusern, auf Wegen, am Strand oder am Fels
+  buildGrass() {
+    const cols = this.terrainColors.summer, N = 230, S = 720;
+    this.grass = new Grass(this.scene, (x, z) => {
+      if (x < -355 || x > 355 || z < -355 || z > 355) return null;
+      const i = Math.round((x + S / 2) / S * N), j = Math.round((z + S / 2) / S * N), k = (j * (N + 1) + i) * 3;
+      const r = cols[k], gr = cols[k + 1], b = cols[k + 2];
+      if (!(gr > r * 1.15 && gr > b * 1.6)) return null;
+      const h = heightAt(x, z);
+      if (h < 1.9 || h > 34) return null;
+      if (Math.abs(heightAt(x + 0.8, z) - h) + Math.abs(heightAt(x, z + 0.8) - h) > 0.9) return null;
+      if (this.col.inside(x, z, 0.6)) return null;
+      return [r, gr, b];
+    }, heightAt);
+  }
+  setGrass(l) { if (this.grass) this.grass.setLevel(l); }
 
   buildClouds() {
-    this.clouds = new THREE.Group();
-    const r = rng(77);
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true, transparent: true, opacity: 0.92, fog: false });
-    for (let i = 0; i < 26; i++) {
-      const cl = new THREE.Group();
-      const n = 3 + Math.floor(r() * 4);
-      for (let k = 0; k < n; k++) {
-        const m = new THREE.Mesh(GEO.ico, mat);
-        const s = 18 + r() * 22;
-        m.scale.set(s * 1.6, s * 0.6, s);
-        m.position.set((k - n / 2) * 16 + r() * 8, r() * 6, r() * 10);
-        cl.add(m);
-      }
-      cl.position.set((r() - 0.5) * 900, 160 + r() * 60, (r() - 0.5) * 900);
-      this.clouds.add(cl);
-    }
+    this.clouds = buildCloudGroup();
     this.scene.add(this.clouds);
   }
 
@@ -613,18 +616,17 @@ export class World {
     return heightAt(x, z) > -0.7;
   }
 
-  update(dt, camPos) {
+  update(dt, camPos, sunDir, sunCol, playerPos) {
     this.t += dt;
     this.sky.position.copy(camPos);
+    if (sunDir) { this.sky.material.uniforms.uSun.value.copy(sunDir); this.water.material.uniforms.uSun.value.copy(sunDir); }
+    if (sunCol) { this.sky.material.uniforms.uSunCol.value.copy(sunCol); this.water.material.uniforms.uSunCol.value.copy(sunCol); }
+    if (this.grass) this.grass.update(dt, camPos, playerPos);
     this.clouds.position.set(camPos.x * 0.6, 0, camPos.z * 0.6);
     this.clouds.children.forEach((c, i) => { c.position.x += dt * (1.5 + (i % 3)); if (c.position.x > 480) c.position.x = -480; });
-    // Wellen
-    const p = this.waterGeo.attributes.position, base = this.waterBase, t = this.t;
-    for (let i = 0; i < p.count; i++) {
-      const x = base[i * 3], z = base[i * 3 + 2];
-      p.array[i * 3 + 1] = Math.sin(x * 0.05 + t * 1.1) * 0.18 + Math.cos(z * 0.07 + t * 0.8) * 0.18;
-    }
-    p.needsUpdate = true;
+    // Wellen laufen im Shader
+    const t = this.t;
+    this.water.material.uniforms.uT.value = t;
     this.water.position.x = Math.round(camPos.x / 26) * 26; this.water.position.z = Math.round(camPos.z / 26) * 26;
     if (this.fires) for (const f of this.fires) { const s = 1 + Math.sin(t * 13 + f.position.x) * 0.08 + Math.sin(t * 7.3) * 0.05; f.scale.set(1, s, 1); }
     if (this.forgeLight) this.forgeLight.intensity = 7 + Math.sin(t * 9) * 1.5;

@@ -345,6 +345,124 @@ sind es nur Zeitpunkte und Fortschritt.
 (der Satz steht sichtbar im Fenster). Die Übersicht prüft
 `tests/test-apps.mjs` im Repo Apps.
 
+## Grafik-Sprung, Anvisieren, faire Bosse, Schwierigkeit (Version 8, 18.12.2026)
+
+> Tobi, 18.12.2026: *„also ich hab online schon leute gesehen die mit KI Spiele
+> auf assasins creed niveau programmiert haben“* – gewählt u. a. „Grafik-Sprung“;
+> zur Reihenfolge: *„Lass doch beides gleichzeitig machen oder nicht?“* Darum
+> bringt diese Version den Grafik-Sprung **und** Anvisieren, faire Bosse und
+> Schwierigkeitsgrade (aus Tobis erster Wahl vom 17.12.).
+
+### Grafik
+
+**Vorher:** Das Bild ging ohne Nachbearbeitung auf den Bildschirm, helle
+Stellen schnitten hart ab. Der Himmel war ein Farbverlauf ohne Sonne, die
+Wolken waren eckige Klötze („wie schwebende Steine“), das Wasser war eine
+flache, gleichmäßig blaue Fläche, deren Wellen der Prozessor jedes Bild neu
+rechnete. Der Boden war glatt einfarbig, Schatten hatten harte Kanten.
+
+**Jetzt:**
+- `js/post.js`, die **Nachbearbeitung**. Helles leuchtet, zum Beispiel Sonne,
+  Feuer, Augen der Draugar und das Ziel-Zeichen. Dazu kommen eine Farbstimmung
+  je Kapitel (`GRADE`: Morgen, Mittag, Abendrot, grauer Svartøy-Himmel,
+  Winter, Vorspann), ein leicht dunkler Rand und eine weiche Schulter statt
+  harten Abschneidens. Auf hoher Stufe wird die Ferne leicht unscharf.
+  - Die Nachbearbeitung ist selbst geschrieben, statt die Zusatzteile von
+    Three.js zu nehmen. So braucht sie weniger Durchgänge (billiger am Handy),
+    steckt in einer Datei und liegt offline im Vorrat.
+  - Erst ausprobiert und verworfen: die Tonkurve „Neutral“ von Three.js. Sie
+    färbte das Gras gelb-giftgrün. Unterhalb der Schulter bleiben die Farben
+    jetzt wie vorher.
+- `js/natur.js`, die **Welt**:
+  - **Himmel** mit Sonnenscheibe, Hof und Dunst am Horizont.
+  - **Weiche Wolken** aus vielen Sprites, im Abendrot orange getönt.
+  - **Wasser:** Die Wellen laufen auf der Grafikkarte. Es spiegelt Himmel und
+    Sonne (Glitzern) und ist türkis im Flachen, dunkel in der Tiefe. Am Ufer
+    gibt es Schaum mit Brandung. Die Tiefe kommt aus einer Höhenkarte des
+    Geländes.
+  - **Wogendes Gras:** nur auf grünem Boden, nicht auf Wegen, am Strand, am
+    Fels oder in Häusern. Es weicht der Heldin aus und fehlt im Winter.
+  - **Bodenstruktur:** feines Rauschen auf dem Gelände.
+- **Weiche Schatten** (`sun.shadow.radius`).
+
+**Grafikstufen:** Das Spiel misst die Bildrate selbst (`AutoQuality` in
+`js/post.js`).
+
+| Stufe | Kantenglättung | Leuchten | Ferne unscharf | Schatten | Gras |
+|---|---|---|---|---|---|
+| hoch (Laptop) | 4x | ja | ja | 2048 | dicht |
+| mittel (Handy/Tablet zum Start) | 2x | ja | nein | 1024 | weniger |
+| niedrig | – | aus | nein | aus | aus |
+
+- Unter 45 Bildern pro Sekunde geht es eine Stufe herunter, unter 28 noch eine.
+- Nach oben geht es nur, wenn es lange glatt lief. Eine Stufe, die einmal
+  ruckelte, wird nicht wieder versucht.
+- Im Pause-Menü schaltet „Grafik“ zwischen Automatisch, Hoch und Niedrig. Die
+  Wahl wird gemerkt (`saga-grafik`).
+- Geräte ohne Fließkomma-Bildspeicher bekommen 8 Bit statt eines schwarzen
+  Bilds.
+
+### Anvisieren
+
+**Vorher:** Schläge drehten nur ein wenig zum nächsten Gegner, die Kamera
+blieb frei.
+
+**Jetzt:** Taste **T** oder **Tab** am Laptop, am Handy der Knopf **„Ziel“**.
+- Fixiert wird der nächste Gegner vor der Kamera.
+- Die Kamera dreht sich zu ihm, ein goldener Pfeil leuchtet über ihm.
+- Schläge, schwere Schläge, die Wurfaxt und der Block richten sich auf ihn.
+- Fällt er, springt die Sperre zum nächsten nahen Gegner. Noch einmal drücken
+  löst sie.
+- Ab Kapitel 2 gibt es beim ersten Kampf einen Tipp.
+
+### Faire Bosse
+
+**Vorher** („Offen“): Hrafn und der Frostriese waren ohne Ausweichen nicht zu
+schaffen. Hrafn schlug drei Mal kurz hintereinander zu, ohne Pause.
+
+**Jetzt** (`js/entities.js`):
+- Bosse holen immer mindestens 0,55 Sekunden sichtbar aus. Auch beim normalen
+  Schlag zeigt ein orangefarbener Kreis, wohin er geht.
+- Nach jeder Kombo und nach großen Angriffen (Ansturm, Sprung, Wirbel,
+  Stampfen) sind sie **„Erschöpft!“**. Sie schnaufen Atemwolken und nehmen
+  30 % mehr Schaden. Das ist das Fenster zum Zuschlagen.
+- Bei zwei Dritteln und einem Drittel ihrer Leben **taumeln** sie kurz.
+
+**Geprüft** mit einer Test-Heldin, die stur zuschlägt (Spielerin auf 85 % des
+Kapitels):
+
+| Boss | Version 7 | Version 8 auf Normal |
+|---|---|---|
+| Ulfgar | verloren | gewonnen mit 35 % Leben |
+| Hrafn | knapp gewonnen mit 3 % Leben | gewonnen mit 50 % Leben |
+| Frostriese | gewonnen mit 37 % Leben | gewonnen mit 53 % Leben |
+
+Auf Schwer verliert die sture Heldin gegen Hrafn; mit Ausweichen gewinnt sie.
+
+### Schwierigkeit
+
+**Neu:** Leicht, Normal oder Schwer. Wählbar im Figurenbauer und jederzeit im
+Pause-Menü, mit sofortiger Wirkung (`DIFF` in `js/entities.js`).
+
+| | Leicht | Normal | Schwer |
+|---|---|---|---|
+| Schaden an Amy | 55 % | 100 % | 150 % |
+| Amys Schaden | 130 % | 100 % | 80 % |
+| Ausholzeit der Gegner | 130 % | 100 % | 80 % |
+| Gleichzeitige Angreifer | 1 | 2 | 3 |
+| Verschnaufpausen der Bosse | länger | normal | kürzer |
+| Essen, wenn ein Boss taumelt | beide Male | beim zweiten Mal | nie |
+
+Der Spielstand hat das neue Feld `diff`. Alte Stände ohne das Feld gelten als
+Normal.
+
+**Geprüft:** `tests/spiel.test.mjs`. Alle vier Tests sind gegen Version 7 rot.
+- „Grafik: Leuchten, Himmel mit Sonne, Wasser, Gras; die Stufe regelt sich …
+  selbst herunter“
+- „Anvisieren: T fixiert den nächsten Gegner …“
+- „Schwierigkeit: im Figurenbauer und in der Pause wählbar …“
+- „Faire Bosse: Hrafn holt sichtbar aus, verschnauft …“
+
 ## Dateien
 
 - `index.html` – Oberfläche (Titel, Figurenbauer, Vorspann, Installations-Pop-up, HUD, Dialoge, Menüs)
@@ -355,6 +473,8 @@ sind es nur Zeitpunkte und Fortschritt.
 - `js/quests.js` – alle Kapitel, Aufgaben und Dialoge, NPCs je Kapitel
 - `js/sync.js` – Abgleich des Spielstands über Supabase (Code, Regel „Fortschritt gewinnt“)
 - `js/intro.js` – Drachen-Vorspann: Kamerafahrt, Feuer, Zeitlupe, Standbild mit Untertitel
+- `js/post.js` – Nachbearbeitung (Leuchten, Farbstimmung je Kapitel, Ferne unscharf) und Grafikstufen nach Bildrate
+- `js/natur.js` – Himmel mit Sonne, weiche Wolken, Wasser mit Spiegelung und Ufer-Schaum, wogendes Gras, Bodenstruktur
 - `supabase/saga_spielstaende.sql` – Abschrift von Tabelle und Funktionen auf dem Server
 - `js/touch.js` – Handy-Steuerung (Stick, Wischen, Knöpfe) und Hinweise in Handy-Sprache
 - `js/fx.js`, `js/audio.js` – Effekte (Funken, Schwungspuren, Trefferblitze, Druckwellen) und Klänge (alles erzeugt, keine Dateien)
@@ -364,7 +484,7 @@ sind es nur Zeitpunkte und Fortschritt.
 ## Spielstand
 
 `localStorage` unter `saga-schildmaid-v1`: Name, Aussehen, Kapitel, Aufgabe,
-Ruhm, gefundene Runen, Statistik. Gespeichert wird nach jeder Aufgabe, beim
+Ruhm, gefundene Runen, Statistik, Schwierigkeit (`diff`, seit Version 8). Gespeichert wird nach jeder Aufgabe, beim
 Pausieren und alle 25 Sekunden. **Bei Änderungen muss ein alter Spielstand
 weiter laden** – Felder nur ergänzen, Aufgaben-Reihenfolge in einem Kapitel nur
 hinten erweitern, sonst springt Amy an die falsche Stelle.
@@ -423,7 +543,7 @@ und bekommt unten einen eigenen Abschnitt.
 | 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 7 | Tobi sieht in seiner Übersicht „Meine Apps“, ob und wie weit gespielt wird (Wunsch vom 18.12., in einer anderen Sitzung gebaut) | erledigt |
-| 8 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | offen |
+| 8 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | erledigt |
 | 9 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
 | 10 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
 | 11 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
@@ -456,18 +576,17 @@ nicht im Handy-Browser. Diese Saga läuft im Browser, auch auf Amys Handy und
 offline, alles wird im Code erzeugt. Ubisoft-Grafik schafft ein Handy-Browser
 nicht, deutlich näher heran geht es aber.
 
-**Für Version 8 (Hinweise für die nächste Sitzung):**
-- Nachbearbeitung (Leuchten, Farbstimmung) braucht Zusatzteile von Three.js
-  (`EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass` aus
-  `three/examples/jsm`, Fassung 0.187.0). Sie müssen nach `vendor/` kopiert und
-  in `SHELL` von `sw.js` eingetragen werden (offline zuerst, nichts von fremden
-  Servern). Über npm (`npm pack three@0.187.0`) zu holen.
-- Die Grafik muss sich am Handy selbst herunterregeln (Bildrate messen, Stufen
-  abschalten), sonst ruckelt es; der Schalter „Grafik Hoch/Niedrig“ in der Pause
-  bleibt.
-- Bosse fair machen: Hrafn und der Frostriese sind ohne Ausweichen nicht zu
-  schaffen (siehe „Offen“). Schwierigkeit Leicht/Normal/Schwer im Menü,
-  jederzeit umstellbar; im Spielstand als neues Feld (alte Stände = Normal).
+**Für Version 9 (Hinweise für die nächste Sitzung):** Version 8 ist erledigt
+(Abschnitt oben). Die Nachbearbeitung ist dabei selbst geschrieben worden
+(`js/post.js`), nicht aus den Zusatzteilen von Three.js.
+- Echte Figuren: Die Figuren in `js/models.js` sind Gelenk-Gruppen aus
+  Quadern (`Humanoid`). Glatte Körper gehen mit abgerundeten Teilen
+  (`CapsuleGeometry`, mehr Segmente) an denselben Gelenken, so bleiben die
+  Bewegungsabläufe `ACT` und die Tests gültig. Gesichter brauchen Augenlider
+  und Mund als eigene Teile.
+- Drei Spielstände: Der Speicherschlüssel `saga-schildmaid-v1` bleibt Platz 1,
+  damit alte Stände weiterladen. Platz 2 und 3 bekommen neue Schlüssel. Jeder
+  Platz braucht einen eigenen Abgleich-Code (`js/sync.js`).
 
 ## Offen (Stand 18.12.2026)
 
@@ -475,9 +594,11 @@ Bekannt:
 
 - Noch nie auf einem echten Handy oder Laptop gespielt, nur im Test-Browser
   ohne Grafikkarte. Bildrate auf echten Geräten unbekannt.
-- Balancing nur mit einer Test-Heldin geprüft, die stumpf zuschlägt (Bosse
-  ab Kapitel 3 knapp, Hrafn und Riese ohne Ausweichen nicht zu schaffen).
-- Keine Musikdateien, Klänge sind erzeugt; Musik kommt in Version 9.
+- Balancing nur mit einer Test-Heldin geprüft (stur zuschlagend oder mit
+  Ausweichen, Werte im Abschnitt Version 8), nicht mit Amy.
+- Die Grafik von Version 8 ist nur im Test-Browser ohne Grafikkarte
+  angesehen. Ob die Stufen auf Amys Handy richtig greifen, ist unbekannt.
+- Keine Musikdateien, Klänge sind erzeugt; Musik steht im Fahrplan (Version 12).
 - Die Bewegungen der Figuren (Version 3) sind nur auf Standbildern und im
   Test-Browser angesehen, nicht im flüssigen Spiel auf einem Gerät.
 - Die Installationsschritte (Version 4) sind nach den Menüs der Browser
@@ -499,3 +620,4 @@ Bekannt:
 - **5** (17.12.2026): ein Spielstand auf allen Geräten (Supabase), Rückfrage vor neuer Saga, Maus wird in der Pause freigegeben.
 - **6** (17.12.2026): Drachen-Vorspann mit Kamerafahrt, Feueratem, Zeitlupe und Standbild mit Untertitel; danach beginnt die Saga als Kind.
 - **7** (18.12.2026): Im Fenster „Auf allen Geräten spielen“ steht, dass Tobi in seiner Übersicht sieht, wann und wie weit gespielt wird.
+- **8** (18.12.2026): Grafik-Sprung (Leuchten, Farbstimmung, Himmel mit Sonne, weiche Wolken, Wasser mit Schaum, wogendes Gras, weiche Schatten, Grafikstufen nach Bildrate), Anvisieren, faire Bosse, Schwierigkeit Leicht/Normal/Schwer.

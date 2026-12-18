@@ -573,3 +573,168 @@ test('Auf allen Geräten: Code eingeben, bei zwei verschiedenen Sagas wird gefra
   assert.deepEqual(fehler, []);
   await k.close();
 });
+
+// ---------------- Version 8: Grafik-Sprung, Anvisieren, faire Bosse, Schwierigkeit ----------------
+async function insSpiel(seite, schwierigkeit) {
+  await seite.click('#bNew');
+  if (schwierigkeit) await seite.click(`#diffCh .chip[data-d="${schwierigkeit}"]`);
+  await seite.click('#bStart');
+  await vorspannWeg(seite);
+  await weiterKlicken(seite);
+  await seite.evaluate(() => { const G = window.__saga.G; document.getElementById('card').classList.remove('on', 'vis'); G.cardOn = false; G.lockInput = false; });
+}
+
+test('Grafik: Leuchten, Himmel mit Sonne, Wasser, Gras; die Stufe regelt sich bei wenig Bildern selbst herunter', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext, '?debug&gfx=auto');
+  await insSpiel(seite);
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, W = G.world;
+    s.run(30);
+    const g = s.gfx();
+    return {
+      g, gras: [...W.grass.cache.values()].filter(Boolean).length, grasSichtbar: W.grass.group.visible,
+      himmel: W.sky.material.type, sonne: W.sky.material.uniforms.uSun.value.length() > 0.9,
+      wasser: W.water.material.type, tiefe: !!W.water.material.uniforms.tH.value, wolken: W.clouds.children[0].children[0].type,
+      stufen: s.aq().level,
+    };
+  });
+  assert.equal(r.g.mode, 'auto');
+  assert.equal(r.g.level, 2, 'Laptop beginnt auf hoher Stufe');
+  assert.ok(r.g.on && r.g.samples === 4 && r.g.dof, 'Nachbearbeitung mit Kantenglättung und Unschärfe in der Ferne');
+  assert.equal(r.g.grade, 1, 'Farbstimmung von Kapitel 1');
+  assert.ok(r.gras > 3 && r.grasSichtbar, 'Gras um die Heldin');
+  assert.equal(r.himmel, 'ShaderMaterial'); assert.ok(r.sonne);
+  assert.equal(r.wasser, 'ShaderMaterial'); assert.ok(r.tiefe, 'Wasser kennt die Tiefe (Schaum am Ufer)');
+  assert.equal(r.wolken, 'Sprite', 'weiche Wolken statt Klötze');
+  // wenig Bilder pro Sekunde: erst mittel, dann niedrig (ohne Nachbearbeitung, ohne Schatten, ohne Gras)
+  const stufen = await seite.evaluate(() => {
+    const s = window.__saga, aq = s.aq(), G = s.G, out = [];
+    for (let i = 0; i < 260; i++) aq.frame(1 / 30);
+    out.push(s.gfx().level);
+    for (let i = 0; i < 200; i++) aq.frame(1 / 20);
+    const g = s.gfx();
+    out.push(g.level, g.on, G.world.grass.group.visible);
+    return out;
+  });
+  assert.deepEqual(stufen, [1, 0, false, false]);
+  // Pause-Menü: Automatisch → Hoch → Niedrig, wird gemerkt
+  await seite.evaluate(() => window.__saga.openPause());
+  await seite.click('#tGfx');
+  assert.equal(await seite.textContent('#tGfx'), 'Hoch');
+  assert.equal(await seite.evaluate(() => [window.__saga.gfx().level, localStorage.getItem('saga-grafik')].join()), '2,hoch');
+  await seite.click('#tGfx');
+  assert.equal(await seite.textContent('#tGfx'), 'Niedrig');
+  assert.equal(await seite.evaluate(() => window.__saga.gfx().level), 0);
+  await seite.click('#tGfx');
+  assert.match(await seite.textContent('#tGfx'), /^Automatisch/);
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Anvisieren: T fixiert den nächsten Gegner, Kamera und Schläge folgen, fällt er, springt die Sperre weiter', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext);
+  await insSpiel(seite);
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, P = G.player;
+    s.setupChapter(2, 0.5); G.lockInput = false; G.q = null;
+    for (const e of G.enemies) { e.alive = false; e.remove = true; }
+    s.run(2);
+    P.place(20, 20, 0); s.setCam(Math.PI, 0.25);
+    const a = G.spawn('wolf', 20, 25, { alert: true }), b = G.spawn('wolf', 26, 28, { alert: true });
+    a.cd = b.cd = 99;
+    s.run(1, 1 / 30, ['KeyT']);
+    const erstes = s.lock === a;
+    s.run(40); // Kamera dreht sich zum Ziel (Blick nach +z)
+    const soll = Math.atan2(a.pos.x - P.pos.x, a.pos.z - P.pos.z), d = s.cam[0] - soll;
+    const blick = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    const marke = G.scene.children.some((o) => o.isMesh && o.geometry && o.geometry.type === 'ConeGeometry' && o.visible && Math.abs(o.position.x - a.pos.x) < 0.01);
+    // Schlag dreht die Heldin zum Ziel, auch wenn sie woandershin schaut
+    P.place(20, 23.4, Math.PI);
+    s.run(1, 1 / 30, ['KeyJ']); s.run(12);
+    const getroffen = a.hp < a.maxHp;
+    // Ziel fällt: Sperre springt zum anderen Wolf
+    a.damage(a.hp + 10, P, {}); s.run(2);
+    const weiter = s.lock === b;
+    s.run(1, 1 / 30, ['KeyT']);
+    return { erstes, blick, marke, getroffen, weiter, los: s.lock === null };
+  });
+  assert.ok(r.erstes, 'T visiert den nächsten Gegner an');
+  assert.ok(r.blick < 0.3, `Kamera dreht sich zum Ziel (${r.blick})`);
+  assert.ok(r.marke, 'Zeichen über dem Ziel');
+  assert.ok(r.getroffen, 'Schlag trifft das Ziel');
+  assert.ok(r.weiter, 'Sperre springt zum nächsten');
+  assert.ok(r.los, 'noch einmal T löst die Sperre');
+  assert.equal(await seite.locator('#tLock').count(), 1, 'Ziel-Knopf für das Handy');
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});
+
+test('Schwierigkeit: im Figurenbauer und in der Pause wählbar, steht im Spielstand, alte Stände sind Normal', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext);
+  await insSpiel(seite, 'leicht');
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, P = G.player;
+    s.save();
+    const gesp = JSON.parse(localStorage.getItem('saga-schildmaid-v1')).diff;
+    P.inv = 0; const hp0 = P.hp; P.damage(20, null, {}); const leicht = hp0 - P.hp;
+    return { gesp, diff: G.diff, leicht, tokens: G.maxTokens };
+  });
+  assert.equal(r.gesp, 'leicht'); assert.equal(r.diff, 'leicht'); assert.equal(r.leicht, 11, 'auf Leicht trifft es Amy nur halb so hart'); assert.equal(r.tokens, 1);
+  await seite.evaluate(() => window.__saga.openPause());
+  assert.equal(await seite.textContent('#tDiff'), 'Leicht');
+  await seite.click('#tDiff');
+  assert.equal(await seite.textContent('#tDiff'), 'Normal');
+  await seite.click('#tDiff');
+  assert.equal(await seite.textContent('#tDiff'), 'Schwer');
+  assert.equal(await seite.evaluate(() => JSON.parse(localStorage.getItem('saga-schildmaid-v1')).diff), 'schwer');
+  await kontext.close();
+  // alter Stand ohne Feld: Normal
+  const k2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await k2.addInitScript(() => {
+    if (!sessionStorage.getItem('gesetzt')) { sessionStorage.setItem('gesetzt', '1'); localStorage.setItem('saga-schildmaid-v1', JSON.stringify({ v: 1, name: 'Altheldin', look: { hair: 'blond', skin: '#eac0a0' }, ch: 2, qi: 1, ruhm: 120, chRuhm: 20, runes: [], stats: { kills: 3, time: 100, deaths: 0 }, done: false })); }
+  });
+  const b = await neueSeite(k2);
+  await b.seite.click('#bCont');
+  await weiterKlicken(b.seite);
+  assert.equal(await b.seite.evaluate(() => [window.__saga.G.diff, window.__saga.G.maxTokens].join()), 'normal,2');
+  assert.deepEqual([...fehler, ...b.fehler], []);
+  await k2.close();
+});
+
+test('Faire Bosse: Hrafn holt sichtbar aus, verschnauft nach der Kombo, taumelt bei zwei Dritteln, auf Leicht gibt es Essen', async () => {
+  const kontext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const { seite, fehler } = await neueSeite(kontext);
+  await insSpiel(seite, 'leicht');
+  const r = await seite.evaluate(() => {
+    const s = window.__saga, G = s.G, P = G.player;
+    s.setupChapter(4, 0.85); G.lockInput = false; G.q = null;
+    for (const e of G.enemies) { e.alive = false; e.remove = true; }
+    s.run(2);
+    P.place(0, -10, 0); P.hp = P.maxHp = 99999;
+    const E = G.spawn('hrafn', 0, -7.6, { alert: true, yaw: Math.PI }); E.cfg = { ...E.cfg, spin: false, block: 0 };
+    let aus = 0, ring = false, muede = 0, muedeDmg = 0;
+    for (let i = 0; i < 400 && !muede; i++) {
+      P.pos.set(0, P.pos.y, -10); s.run(1);
+      if (E.act && E.act.kind === 'melee') { aus = Math.max(aus, E.act.wind); ring = ring || !!E.windRing; }
+      if (E.tiredT > 0) muede = E.tiredT;
+    }
+    // in der Pause trifft ein Schlag härter
+    const h0 = E.hp; E.damage(100, P, {}); muedeDmg = h0 - E.hp;
+    E.tiredT = 0; const h1 = E.hp; E.damage(100, P, {}); const normalDmg = h1 - E.hp;
+    // zwei Drittel: taumelt, Essen fällt
+    const f0 = G.foods.length;
+    E.damage(E.hp - E.maxHp * 0.6, P, {});
+    return { aus, ring, muede, muedeDmg, normalDmg, taumel: E.stunT > 0 && E.ph1, essen: G.foods.length > f0 };
+  });
+  assert.ok(r.aus >= 0.55 * 1.3 - 1e-6, `Hrafn holt auf Leicht lange aus (${r.aus})`);
+  assert.ok(r.ring, 'Warnkreis auch beim normalen Schlag');
+  assert.ok(r.muede > 1, 'nach der Kombo verschnauft er');
+  assert.ok(r.muedeDmg > r.normalDmg, 'erschöpft nimmt er mehr Schaden');
+  assert.ok(r.taumel, 'bei zwei Dritteln taumelt er');
+  assert.ok(r.essen, 'auf Leicht fällt Essen');
+  assert.deepEqual(fehler, []);
+  await kontext.close();
+});

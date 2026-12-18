@@ -159,6 +159,7 @@ export class Intro {
     this.G.sunDir = new THREE.Vector3().addScaledVector(this.D, -0.55).addScaledVector(this.R, -0.6).addScaledVector(UP, 0.34).normalize();
     world.setWinter(false); world.setWinterTrees(false);
     world.clouds.visible = false;
+    if (this.G.post) this.G.post.grade('intro');
   }
   ember(spread) {
     const p = this.at((Math.random() - 0.5) * 50, (Math.random() - 0.5) * 50, spread ? Math.random() * 8 : 0);

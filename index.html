@@ -134,6 +134,8 @@ button{font:inherit;color:inherit;cursor:pointer}
     <label>Hautton</label>
     <div class="sw" id="skinSw"></div>
     <div class="chips"><button class="chip tog" id="frkT">Sommersprossen</button></div>
+    <label>Schwierigkeit</label>
+    <div class="chips" id="diffCh"><button class="chip" data-d="leicht">Leicht</button><button class="chip sel" data-d="normal">Normal</button><button class="chip" data-d="schwer">Schwer</button></div>
     <button class="btn main" id="bStart" style="margin-top:16px">Die Saga beginnt<small>Kapitel 1 · Kindheit</small></button>
     <button class="btn" id="bBack">Zurück</button>
   </div>
@@ -280,6 +282,8 @@ body.locked #tBtns,body.locked #tUse{display:none!important}
 #tAxe{width:52px;height:52px;right:166px;bottom:74px;display:none}
 #tRage{width:52px;height:52px;right:112px;bottom:146px;display:none}
 #tRage.full{background:rgba(255,106,42,.7);box-shadow:0 0 14px #ff6a2a}
+#tLock{width:50px;height:50px;right:174px;bottom:140px;font-size:12px}
+#tLock.on{background:rgba(255,201,58,.75);color:#1a1208;box-shadow:0 0 12px #ffc93a}
 #tUse{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:14;display:none;border-radius:26px;width:auto;min-width:150px;height:52px;padding:0 20px;background:rgba(226,176,74,.85);color:#1a1208;border-color:#fff3c4;font-size:16px;white-space:nowrap}
 #tPause{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:44px;height:44px;border-radius:8px;z-index:15;display:none;font-size:18px}
 body.touch.playing #tPause{display:flex}
@@ -310,6 +314,7 @@ body:not(.touch) .touchonly{display:none}
   <button class="tb" id="tBlk">Block</button>
   <button class="tb" id="tAxe">Axt</button>
   <button class="tb" id="tRage">Wut</button>
+  <button class="tb" id="tLock">Ziel</button>
 </div>
 <button class="tb" id="tUse">Reden</button>
 <button class="tb" id="tPause" aria-label="Pause">II</button>
@@ -395,7 +400,8 @@ body:not(.touch) .touchonly{display:none}
   <div class="row"><span>Maus Y-Achse umkehren</span><button class="tog" id="tInv">Aus</button></div>
   <div class="row"><span>Musik</span><button class="tog on" id="tMus">An</button></div>
   <div class="row"><span>Ton</span><button class="tog on" id="tSnd">An</button></div>
-  <div class="row"><span>Grafik</span><button class="tog on" id="tGfx">Hoch</button></div>
+  <div class="row"><span>Grafik</span><button class="tog on" id="tGfx">Automatisch</button></div>
+  <div class="row"><span>Schwierigkeit</span><button class="tog on" id="tDiff">Normal</button></div>
   <button class="btn" id="bHelp2">Steuerung</button>
   <button class="btn" id="bSync2">Auf allen Geräten spielen</button>
   <button class="btn" id="bTitle">Zum Titelbildschirm<small>Dein Fortschritt ist gespeichert</small></button>
@@ -411,6 +417,7 @@ body:not(.touch) .touchonly{display:none}
     <kbd>Block</kbd><span>Halten zum Blocken · genau beim Treffer = Parade</span>
     <kbd>Axt</kbd><span>Wurfaxt (ab Kapitel 2)</span>
     <kbd>Wut</kbd><span>Berserkerwut, wenn die Leiste voll ist (ab Kapitel 3)</span>
+    <kbd>Ziel</kbd><span>Gegner anvisieren: Kamera und Schläge folgen ihm · noch einmal = lösen</span>
     <kbd>Reden</kbd><span>Erscheint bei Personen und Gegenständen</span>
     <kbd>II</kbd><span>Pause</span>
   </div>
@@ -423,6 +430,7 @@ body:not(.touch) .touchonly{display:none}
     <kbd>Rechtsklick / K</kbd><span>Schwerer Schlag – bricht Deckungen</span>
     <kbd>Q / L halten</kbd><span>Blocken · genau beim Treffer = Parade</span>
     <kbd>F</kbd><span>Wurfaxt (ab Kapitel 2)</span>
+    <kbd>T / Tab</kbd><span>Gegner anvisieren: Kamera und Schläge folgen ihm · noch einmal = lösen</span>
     <kbd>R</kbd><span>Berserkerwut, wenn die Leiste voll ist (ab Kapitel 3)</span>
     <kbd>E</kbd><span>Reden, benutzen, Dialog weiter</span>
     <kbd>Pfeiltasten</kbd><span>Kamera drehen (ohne Maus)</span>

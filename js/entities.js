@@ -8,6 +8,17 @@ import { GEO } from './world.js';
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), T1 = new THREE.Vector3(), T2 = new THREE.Vector3(), LOOK = new THREE.Vector3(), D = new THREE.Vector3();
 const WHITE = new THREE.Color('#ffffff'), RED = new THREE.Color('#ff2a1a'), GOLD = new THREE.Color('#ffb52a');
 
+// Schwierigkeit (Version 8): wirkt sofort, auch mitten im Kampf
+// dmgIn: Schaden an Amy · dmgOut: Amys Schaden · wind: Ausholzeit der Gegner ·
+// cd: Pause zwischen Angriffen · tokens: wie viele gleichzeitig angreifen ·
+// tire: Länge der Verschnaufpausen der Bosse · food: Essen beim Taumeln der Bosse
+export const DIFF = {
+  leicht: { name: 'Leicht', dmgIn: 0.55, dmgOut: 1.3, wind: 1.3, cd: 1.25, tokens: 1, tire: 1.35, food: 2 },
+  normal: { name: 'Normal', dmgIn: 1, dmgOut: 1, wind: 1, cd: 1, tokens: 2, tire: 1, food: 1 },
+  schwer: { name: 'Schwer', dmgIn: 1.5, dmgOut: 0.8, wind: 0.8, cd: 0.8, tokens: 3, tire: 0.6, food: 0 },
+};
+export const dk = (G) => DIFF[G.diff] || DIFF.normal;
+
 export const STATS = {
   1: { hp: 60, dmg: 9, spd: 4.6 },
   2: { hp: 110, dmg: 17, spd: 5.0 },
@@ -154,7 +165,9 @@ export class Player {
       const tx = mv.x * sp, tz = mv.z * sp;
       this.vel.x = lerp(this.vel.x, tx, Math.min(1, dt * 12)); this.vel.z = lerp(this.vel.z, tz, Math.min(1, dt * 12));
       if (mlen > 0.1) wantDir = Math.atan2(mv.x, mv.z);
-      if (this.blockW > 0.3 && inp.camYaw !== undefined) wantDir = inp.camYaw;
+      const L = G.lock && G.lock.alive ? G.lock : null;
+      if (L && (mlen < 0.1 || this.blockW > 0.3)) wantDir = Math.atan2(L.pos.x - this.pos.x, L.pos.z - this.pos.z);
+      else if (this.blockW > 0.3 && inp.camYaw !== undefined) wantDir = inp.camYaw;
     } else { this.vel.multiplyScalar(Math.max(0, 1 - dt * 10)); }
     if (wantDir !== null) this.yaw += angDiff(this.yaw, wantDir) * Math.min(1, dt * 12);
     this.moveBy(this.vel.x * dt, this.vel.z * dt);
@@ -190,16 +203,22 @@ export class Player {
     }
     if (this.berserk > 0) this.model.flash(RED, 0.25 + Math.sin(G.time * 10) * 0.1);
   }
+  // anvisierter Gegner, wenn er in Reichweite ist
+  lockTarget(extra = 0) {
+    const L = this.G.lock;
+    if (!L || !L.alive) return null;
+    return Math.hypot(L.pos.x - this.pos.x, L.pos.z - this.pos.z) - L.radius < 3 + this.h * 1.5 + extra ? L : null;
+  }
   startLight(mv, mlen, chained = false) {
     this.combo = chained ? (this.combo % 3) + 1 : 1;
     const dir = mlen > 0.1 ? Math.atan2(mv.x, mv.z) : this.yaw;
-    const tgt = this.softTarget(dir);
+    const tgt = this.lockTarget(1) || this.softTarget(dir);
     if (tgt) this.yaw = this.yaw + angDiff(this.yaw, Math.atan2(tgt.pos.x - this.pos.x, tgt.pos.z - this.pos.z)) * 0.6; else this.yaw = dir;
     this.startAct('light', this.combo === 3 ? 0.55 : 0.42, { combo: this.combo, target: tgt });
   }
   startHeavy(mv, mlen) {
     const dir = mlen > 0.1 ? Math.atan2(mv.x, mv.z) : this.yaw;
-    const tgt = this.softTarget(dir);
+    const tgt = this.lockTarget(1.5) || this.softTarget(dir);
     if (tgt) this.yaw = Math.atan2(tgt.pos.x - this.pos.x, tgt.pos.z - this.pos.z); else this.yaw = dir;
     this.stamina -= 15; this.stamDelay = 0.7;
     this.startAct('heavy', 0.85, { target: tgt });
@@ -254,6 +273,7 @@ export class Player {
       if (dot > bd) { bd = dot; best = p.clone(); }
     }
     const start = this.pos.clone(); start.y += this.h * 0.85;
+    if (G.lock && G.lock.alive && G.lock.pos.distanceTo(this.pos) < 35) best = G.lock.aimPoint().clone();
     if (best) { dir.copy(best).sub(start); const len = dir.length(); dir.normalize(); dir.y += len * 0.006; dir.normalize(); }
     G.projectiles.push(new Projectile(G, 'axe', start, dir.multiplyScalar(26), { owner: 'player', dmg: this.dmg * 0.9 * (this.berserk > 0 ? 1.8 : 1), grav: 4 }));
     G.snd.swing(false);
@@ -274,7 +294,7 @@ export class Player {
     if (this.dead || G.lockInput) return false;
     if (this.inv > 0 || (this.act && this.act.type === 'roll' && this.act.t < this.act.dur * 0.8)) { if (!o.aoe) G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h), 'Ausgewichen', 'dodge'); return false; }
     this.lastCombat = G.time;
-    let dmg = amount * (this.berserk > 0 ? 0.5 : 1);
+    let dmg = amount * dk(G).dmgIn * (this.berserk > 0 ? 0.5 : 1);
     if (this.blockW > 0.6 && from && !o.unblockable) {
       const dx = from.pos.x - this.pos.x, dz = from.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
       const facing = (dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / d;
@@ -362,7 +382,7 @@ export class Enemy {
     this.model.setHeight(c.scale || 1);
     this.h = c.scale || 1;
     G.scene.add(this.model.root);
-    this.flashT = 0; this.windRing = null; this.blocking = 0; this.phase2 = false; this.summoned = 0;
+    this.flashT = 0; this.windRing = null; this.blocking = 0; this.phase2 = false; this.summoned = 0; this.tiredT = 0;
     this.wanderT = 0; this.wanderTo = null; this.act = null; this.comboN = 0;
     this.ruhm = o.ruhm ?? c.ruhm ?? 0; this.dropFood = o.dropFood ?? (!c.boss && !c.passive && Math.random() < 0.3);
     this.sync();
@@ -392,6 +412,8 @@ export class Enemy {
         amount *= 0.25;
       }
     } else if (this.blocking > 0 && o.heavy) { this.blocking = 0; this.stun(0.8); G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h + 0.5), 'Deckung gebrochen!', 'stun'); }
+    // Schwierigkeit; erschöpfte Bosse nehmen mehr Schaden
+    amount *= dk(G).dmgOut * (c.boss && this.tiredT > 0 ? 1.3 : 1);
     const dmg = Math.max(1, Math.round(amount));
     this.hp -= dmg;
     G.player.rage = Math.min(100, G.player.rage + dmg * 0.25 * (G.player.berserk > 0 ? 0 : 1));
@@ -410,7 +432,30 @@ export class Enemy {
     }
     if (c.static) this.model.top && (this.wobble = 0.5);
     if (this.hp <= 0) this.die();
-    else G.emit('hurt', this);
+    else {
+      // Bosse taumeln bei zwei Dritteln und einem Drittel: Zeit zum Durchatmen
+      if (c.boss) { const f = this.hp / this.maxHp; if (!this.ph1 && f < 0.66) { this.ph1 = true; this.stagger(1); } else if (!this.ph2 && f < 0.33) { this.ph2 = true; this.stagger(2); } }
+      G.emit('hurt', this);
+    }
+  }
+  // Boss taumelt: kurze Pause, Essen auf Leicht (beide Male) und Normal (zweites Mal)
+  stagger(n) {
+    const G = this.G;
+    this.cancelAct(); this.tiredT = 0; this.stunT = (this.cfg.giant ? 1.8 : 1.4) * dk(G).tire; this.vel.set(0, 0, 0); this.jump = 0;
+    G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h + 0.4), 'Taumelt!', 'stun');
+    G.fx.shake = Math.max(G.fx.shake, 0.3); G.snd.thud();
+    if (dk(G).food >= (n === 1 ? 2 : 1)) {
+      const P = G.player, a = Math.atan2(P.pos.x - this.pos.x, P.pos.z - this.pos.z);
+      G.spawnFood(P.pos.x + Math.sin(a) * 2.5, P.pos.z + Math.cos(a) * 2.5);
+    }
+    G.emit('stagger', this);
+  }
+  // Verschnaufpause nach großen Angriffen und nach jeder Kombo: das Fenster zum Zuschlagen
+  tire(t) {
+    if (!this.cfg.boss) return;
+    t *= dk(this.G).tire * (this.phase2 ? 0.8 : 1);
+    this.tiredT = t; this.cd = Math.max(this.cd, t);
+    this.G.fx.number(V.copy(this.pos).setY(this.pos.y + this.h + 0.3), 'Erschöpft!', 'stun');
   }
   die() {
     const G = this.G, c = this.cfg;
@@ -436,6 +481,9 @@ export class Enemy {
     this.vel.x = lerp(this.vel.x, (dx / d) * sp, Math.min(1, dt * 6)); this.vel.z = lerp(this.vel.z, (dz / d) * sp, Math.min(1, dt * 6));
   }
   startAttack(kind, wind, extra = {}) {
+    // Ausholen nach Schwierigkeit; Bosse holen immer deutlich sichtbar aus
+    wind *= dk(this.G).wind;
+    if (this.cfg.boss) wind = Math.max(wind, 0.55 * dk(this.G).wind);
     this.act = { kind, t: 0, wind, hit: false, ...extra };
     this.G.attackTokens++;
   }
@@ -488,6 +536,11 @@ export class Enemy {
     const dxp = P.pos.x - this.pos.x, dzp = P.pos.z - this.pos.z, dp = Math.hypot(dxp, dzp);
     let speed = 0, action = null, at = 0;
     if (this.stunT > 0) { this.stunT -= dt; this.vel.multiplyScalar(Math.max(0, 1 - dt * 8)); }
+    else if (this.tiredT > 0) {
+      this.tiredT -= dt; this.vel.multiplyScalar(Math.max(0, 1 - dt * 8)); this.faceTo(P.pos.x, P.pos.z, dt, 1.5);
+      this.puffT = (this.puffT || 0) - dt;
+      if (this.puffT <= 0) { this.puffT = 0.45; G.fx.burst(V.set(this.pos.x + Math.sin(this.yaw) * this.radius, this.pos.y + this.h * (c.quad ? 0.6 : 0.9), this.pos.z + Math.cos(this.yaw) * this.radius), '#e8eef2', 3, 0.8, 0.06 + this.h * 0.02, 0.6, 0.4, 1); }
+    }
     else if (c.flee) speed = this.updateFlee(dt, dp, dxp, dzp);
     else if (c.wander) speed = this.updateWander(dt);
     else if (P.dead || G.lockInput) { this.vel.multiplyScalar(Math.max(0, 1 - dt * 6)); this.cancelAct(); }
@@ -540,7 +593,8 @@ export class Enemy {
     const flash = this.flashT > 0 ? 0.6 : this.act && this.act.t < this.act.wind ? 0.35 + Math.sin(this.act.t * 25) * 0.25 : 0;
     this.model.flash(this.flashT > 0 ? WHITE : RED, flash);
     const look = this.alert && !P.dead && dp < 25 ? LOOK.copy(P.pos).setY(P.pos.y + P.h * 0.85) : null;
-    this.model.update(dt, { speed, action, at, hurt: this.hurtT > 0 ? this.hurtT / 0.25 : 0, block: this.blocking > 0 ? 1 : 0, combat: this.alert, look });
+    const tired = this.tiredT > 0 ? 0.35 + Math.sin(G.time * 5) * 0.12 : this.stunT > 0 && c.boss ? 0.7 : 0;
+    this.model.update(dt, { speed, action, at, hurt: this.hurtT > 0 ? this.hurtT / 0.25 : tired, block: this.blocking > 0 ? 1 : 0, combat: this.alert, look });
     this.sync();
     if (this.act && this.act.trail && this.act.trail.open && this.model.weaponEdge && this.model.weaponEdge(T1, T2)) this.act.trail.add(T1, T2);
     // schwere Schritte
@@ -561,19 +615,21 @@ export class Enemy {
     // Bosse
     if (c.giant) {
       const r = Math.random();
-      if (dp < 7 && r < 0.45) { this.startAttack('stomp', 1.3, { anim: 'heavy', dur: 0.6 }); this.windRing = G.fx.ring(this.pos.x, this.pos.y, this.pos.z, 7.5, 1.3); }
-      else if (dp < 11 && r < 0.85) { this.startAttack('sweep', 1.1, { anim: 'light1', dur: 0.6 }); const fx = this.pos.x + Math.sin(this.yaw) * 5, fz = this.pos.z + Math.cos(this.yaw) * 5; this.windRing = G.fx.ring(fx, heightAt(fx, fz), fz, 6, 1.1); this.act.cx = fx; this.act.cz = fz; }
+      if (dp < 7 && r < 0.45) { this.startAttack('stomp', 1.3, { anim: 'heavy', dur: 0.6 }); this.windRing = G.fx.ring(this.pos.x, this.pos.y, this.pos.z, 7.5, this.act.wind); }
+      else if (dp < 11 && r < 0.85) { this.startAttack('sweep', 1.1, { anim: 'light1', dur: 0.6 }); const fx = this.pos.x + Math.sin(this.yaw) * 5, fz = this.pos.z + Math.cos(this.yaw) * 5; this.windRing = G.fx.ring(fx, heightAt(fx, fz), fz, 6, this.act.wind); this.act.cx = fx; this.act.cz = fz; }
       else { const tx = P.pos.x + P.vel.x * 0.6, tz = P.pos.z + P.vel.z * 0.6; this.startAttack('boulder', 0.9, { anim: 'throw', dur: 0.5, tx, tz }); }
       return;
     }
     if (c.charge && dp > 5 && dp < 22 && Math.random() < 0.6) { this.startAttack('charge', 0.9, { anim: 'paw', dur: 1.3 }); return; }
-    if (c.slam && dp < reach + 1.5 && Math.random() < 0.4) { this.startAttack('slam', 1.1, { anim: 'rear', dur: 0.5 }); this.windRing = G.fx.ring(this.pos.x + Math.sin(this.yaw) * 1.6, this.pos.y, this.pos.z + Math.cos(this.yaw) * 1.6, 3.6, 1.1); return; }
-    if (c.leap && dp > 5 && dp < 16 && Math.random() < 0.5) { this.startAttack('leap', 0.7, { anim: 'leap', dur: 0.8, tx: P.pos.x, tz: P.pos.z, sx: this.pos.x, sz: this.pos.z }); this.windRing = G.fx.ring(P.pos.x, P.pos.y, P.pos.z, 3.2, 1.5); return; }
-    if (c.spin && dp < reach + 2 && Math.random() < 0.35) { this.startAttack('spin', 0.8, { anim: 'spin', dur: 0.6 }); this.windRing = G.fx.ring(this.pos.x, this.pos.y, this.pos.z, 4, 0.8); return; }
+    if (c.slam && dp < reach + 1.5 && Math.random() < 0.4) { this.startAttack('slam', 1.1, { anim: 'rear', dur: 0.5 }); this.windRing = G.fx.ring(this.pos.x + Math.sin(this.yaw) * 1.6, this.pos.y, this.pos.z + Math.cos(this.yaw) * 1.6, 3.6, this.act.wind); return; }
+    if (c.leap && dp > 5 && dp < 16 && Math.random() < 0.5) { this.startAttack('leap', 0.7, { anim: 'leap', dur: 0.8, tx: P.pos.x, tz: P.pos.z, sx: this.pos.x, sz: this.pos.z }); this.windRing = G.fx.ring(P.pos.x, P.pos.y, P.pos.z, 3.2, this.act.wind + 0.8); return; }
+    if (c.spin && dp < reach + 2 && Math.random() < 0.35) { this.startAttack('spin', 0.8, { anim: 'spin', dur: 0.6 }); this.windRing = G.fx.ring(this.pos.x, this.pos.y, this.pos.z, 4, this.act.wind); return; }
     if (dp > reach) return;
     if (c.block && Math.random() < c.block * 0.5) { this.blocking = 1.0 + Math.random(); this.cd = 0.4; return; }
     const anim = c.quad ? 'bite' : c.combo ? ['light1', 'light2', 'light3'][this.comboN % 3] : (['light1', 'light2', 'light3'][Math.floor(Math.random() * 3)]);
     this.startAttack('melee', w, { anim, dur: 0.45 });
+    // Bosse zeigen auch beim normalen Schlag, wohin er geht
+    if (c.boss) { const r = this.reach(), fx = this.pos.x + Math.sin(this.yaw) * r * 0.55, fz = this.pos.z + Math.cos(this.yaw) * r * 0.55; this.windRing = G.fx.ring(fx, heightAt(fx, fz), fz, r * 0.7, this.act.wind, '#ff8a3a'); }
   }
   updateAttack(dt, dp, dxp, dzp) {
     const G = this.G, c = this.cfg, P = G.player, a = this.act;
@@ -594,7 +650,7 @@ export class Enemy {
         if (dp - P.radius < this.reach() + 0.25 && (dxp * fwdx + dzp * fwdz) / (dp || 1) > 0.2) P.damage(c.dmg * (0.9 + Math.random() * 0.2), this, { knock: 3 });
       }
       if (!c.quad) { if (a.at >= 0.38 && a.at <= 0.74 && !a.trail) a.trail = G.fx.trail('#ffb4a4', 0.15); else if (a.trail && a.at > 0.74) a.trail.end(); }
-      if (a.t >= T) { this.endAttack(c.cd * (0.7 + Math.random() * 0.6)); if (c.combo && ++this.comboN % 3 !== 0) this.cd = 0.15; }
+      if (a.t >= T) { this.endAttack(c.cd * (0.7 + Math.random() * 0.6)); if (c.combo && ++this.comboN % 3 !== 0) this.cd = 0.15 * dk(G).cd; else if (c.combo) this.tire(1.4); }
       return { action: a.anim, at: a.at };
     }
     if (a.kind === 'charge') {
@@ -602,7 +658,7 @@ export class Enemy {
       if (!a.dir) { a.dir = [Math.sin(this.yaw), Math.cos(this.yaw)]; G.snd.roar(); }
       this.vel.x = a.dir[0] * 15; this.vel.z = a.dir[1] * 15;
       if (!a.hit && dp < this.radius + P.radius + 0.6) { a.hit = true; P.damage(c.dmg * 1.1, this, { knock: 9 }); }
-      if (a.t > T) { this.endAttack(c.cd); this.vel.multiplyScalar(0.2); }
+      if (a.t > T) { this.endAttack(c.cd); this.vel.multiplyScalar(0.2); this.tire(1.2); }
       G.fx.dust(V.set(this.pos.x, this.pos.y + 0.1, this.pos.z), 1);
       return { action: 'charge', at: 0 };
     }
@@ -614,7 +670,7 @@ export class Enemy {
         G.fx.dust(V.set(cx, this.pos.y + 0.2, cz), 24); G.fx.shock(cx, this.pos.y, cz, 3.8, '#ffe0c0', 0.45);
         if (Math.hypot(P.pos.x - cx, P.pos.z - cz) < 3.6 + P.radius) P.damage(c.dmg * 1.5, this, { knock: 7, aoe: true });
       }
-      if (a.t >= T) this.endAttack(c.cd * 1.2);
+      if (a.t >= T) { this.endAttack(c.cd * 1.2); this.tire(1.0); }
       return { action: 'rear', at: 0.55 + ((a.t - a.wind) / a.dur) * 0.45 };
     }
     if (a.kind === 'leap') {
@@ -627,7 +683,7 @@ export class Enemy {
         G.fx.dust(V.set(a.tx, heightAt(a.tx, a.tz) + 0.2, a.tz), 30); G.fx.shock(a.tx, heightAt(a.tx, a.tz), a.tz, 3.4, '#ffe0c0', 0.45);
         if (Math.hypot(P.pos.x - a.tx, P.pos.z - a.tz) < 3.2 + P.radius) P.damage(c.dmg * 1.3, this, { knock: 8, aoe: true });
       }
-      if (k >= 1 && a.t > T + 0.4) { this.jump = 0; this.endAttack(c.cd * 1.3); }
+      if (k >= 1 && a.t > T + 0.4) { this.jump = 0; this.endAttack(c.cd * 1.3); this.tire(1.1); }
       return { action: 'leap', at: 0.5 + k * 0.5 };
     }
     if (a.kind === 'spin') {
@@ -638,7 +694,7 @@ export class Enemy {
         if (dp < 4 + P.radius) P.damage(c.dmg * 1.2, this, { knock: 7, aoe: true });
       }
       if (!a.trail) a.trail = G.fx.trail('#ff9a8a', 0.22);
-      if (a.t >= T) this.endAttack(c.cd);
+      if (a.t >= T) { this.endAttack(c.cd); this.tire(1.0); }
       return { action: 'spin', at: 0.4 + ((a.t - a.wind) / a.dur) * 0.6 };
     }
     if (a.kind === 'stomp' || a.kind === 'sweep') {
@@ -649,7 +705,7 @@ export class Enemy {
         G.fx.dust(V.set(cx, heightAt(cx, cz) + 0.3, cz), 40, '#dfe8f0'); G.fx.shock(cx, heightAt(cx, cz), cz, r, '#eaf4ff', 0.55);
         if (Math.hypot(P.pos.x - cx, P.pos.z - cz) < r + P.radius) P.damage(c.dmg * (a.kind === 'stomp' ? 1 : 0.9), this, { knock: 10, aoe: true });
       }
-      if (a.t >= T) this.endAttack(c.cd * (this.phase2 ? 0.7 : 1));
+      if (a.t >= T) { this.endAttack(c.cd * (this.phase2 ? 0.7 : 1)); this.tire(0.9); }
       return { action: a.anim, at: 0.45 + ((a.t - a.wind) / a.dur) * 0.55 };
     }
     if (a.kind === 'boulder') {
@@ -681,7 +737,7 @@ export class Enemy {
     this.endAttack(1);
     return { action: null, at: 0 };
   }
-  endAttack(cd) { if (this.act && this.act.trail) this.act.trail.end(); this.act = null; this.cd = cd; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); this.clearRing(); }
+  endAttack(cd) { if (this.act && this.act.trail) this.act.trail.end(); this.act = null; this.cd = cd * dk(this.G).cd; this.G.attackTokens = Math.max(0, this.G.attackTokens - 1); this.clearRing(); }
   updateRanged(dt, dp, dxp, dzp) {
     const G = this.G, c = this.cfg, P = G.player;
     this.faceTo(P.pos.x, P.pos.z, dt, 6);

@@ -3,17 +3,18 @@ import * as THREE from 'three';
 import { World, ENV, PL, heightAt } from './world.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
-import { Player, Enemy, NPC, Food } from './entities.js';
+import { Player, Enemy, NPC, Food, DIFF } from './entities.js';
 import { CHAPTERS, QUESTS, SKIP_TEXT, setupNPCs, NAMES, HIDDEN_RUNES, LOG_PILES, buildShip, buildTable } from './quests.js';
 import { HERO_STAGE, buildCollectible, buildLogPile } from './models.js';
 import { clamp, lerp, angDiff, fmtM } from './util.js';
 import { initTouch, touchText } from './touch.js';
 import { Sync, normCode, zeigeCode, weiter } from './sync.js';
 import { Intro } from './intro.js';
+import { Post, AutoQuality } from './post.js';
 
 const $ = (s) => document.querySelector(s);
 // Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 7;
+export const FASSUNG = 8;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
@@ -33,7 +34,11 @@ const AMY = { hair: 'kastanie', skin: '#f3d3bd', eyes: '#4f7286', style: 'locken
 const loadBar = $('#loadbar i'), loadTxt = $('#loadtxt');
 const step = (p, t) => new Promise((r) => { loadBar.style.width = p + '%'; if (t) loadTxt.textContent = t; setTimeout(r, 30); });
 
-let renderer, scene, camera, world, fx, sun, hemi;
+let renderer, scene, camera, world, fx, sun, hemi, post, aq;
+// Grafik: 'auto' passt sich der Bildrate an, 'hoch' und 'niedrig' stehen fest (Pause-Menü)
+const GFX_KEY = 'saga-grafik';
+let gfxMode = (location.search.match(/gfx=(auto|hoch|niedrig)/) || [])[1] || localStorage.getItem(GFX_KEY) || 'auto';
+const GFX_TXT = { auto: 'Automatisch', hoch: 'Hoch', niedrig: 'Niedrig' };
 const G = {
   enemies: [], npcs: {}, projectiles: [], foods: [], interacts: [], breakables: [], targets: [], props: {}, timers: [],
   time: 0, hitStop: 0, slowT: 0, slowK: 1,
@@ -43,6 +48,7 @@ const G = {
   stop(t) { this.hitStop = Math.max(this.hitStop, t); },
   lockInput: false, attackTokens: 0, maxTokens: 2, stats: { kills: 0, time: 0, deaths: 0 },
   ruhm: 0, chRuhm: 0, chapter: 1, qi: 0, q: null, gen: 0, name: 'Amy', look: { ...AMY }, runes: [], done: false, onIsland: false,
+  diff: 'normal', lock: null,
 };
 G.snd = new Sound();
 
@@ -54,12 +60,13 @@ async function boot() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1400);
+  post = new Post(renderer, scene, camera); G.post = post;
   G.scene = scene; G.camera = camera;
   hemi = new THREE.HemisphereLight('#d0e8ff', '#55603e', 1.1); scene.add(hemi);
   sun = new THREE.DirectionalLight('#fff0d4', 2.6); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 260 });
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.radius = 3;
   scene.add(sun, sun.target);
   scene.fog = new THREE.Fog('#cfe3ee', 90, 420);
   await step(25, 'Berge und Fjorde entstehen …');
@@ -77,7 +84,11 @@ async function boot() {
   applyEnv(1);
   setupNPCs(G, 1);
   await step(95, 'Fast bereit …');
-  addEventListener('resize', onResize); onResize();
+  addEventListener('resize', onResize);
+  // Start: Laptop hoch, Handy und Tablet eine Stufe darunter; danach misst das Spiel selbst
+  const touchDev = matchMedia('(pointer: coarse)').matches;
+  aq = new AutoQuality(gfxMode === 'hoch' ? 2 : gfxMode === 'niedrig' ? 0 : touchDev ? 1 : 2, setGfxLevel);
+  setGfxLevel(aq.level);
   bindInput(); bindUI();
   renderer.compile(scene, camera);
   await step(100);
@@ -114,19 +125,33 @@ async function startSync() {
   setInterval(() => { if (sync.offen || sync.status === 'offline') sync.abgleichen(); }, 60000);
 }
 
-function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function onResize() { renderer.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+// Grafikstufe 2 (hoch) bis 0 (niedrig): Auflösung, Schatten, Gras, Nachbearbeitung
+function setGfxLevel(l) {
+  const pr = l >= 2 ? 1.5 : l === 1 ? 1.25 : 1;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pr));
+  sun.castShadow = l > 0;
+  const ms = l >= 2 ? 2048 : 1024;
+  if (sun.shadow.mapSize.x !== ms) { sun.shadow.mapSize.set(ms, ms); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  sun.shadow.radius = l >= 2 ? 3 : 2;
+  if (world.setGrass) world.setGrass(l);
+  post.setLevel(l);
+  onResize();
+  const b = $('#tGfx'); if (b) { b.textContent = GFX_TXT[gfxMode] + (gfxMode === 'auto' ? ' · ' + ['niedrig', 'mittel', 'hoch'][l] : ''); b.classList.toggle('on', l > 0); }
+}
 
 // ---------------- Umgebung ----------------
 function applyEnv(ch) {
   const e = ENV[ch];
   world.setSkyColors(e.top, e.hor);
+  post.grade(ch);
   scene.fog.color.set(e.fog); scene.fog.near = e.near; scene.fog.far = e.far;
   sun.color.set(e.sun); sun.intensity = e.sunI;
   hemi.color.set(e.sky); hemi.groundColor.set(e.gnd); hemi.intensity = e.hemiI;
   G.sunDir = new THREE.Vector3(...e.dir).normalize();
   const winter = ch === 5;
   world.setWinter(winter); world.setWinterTrees(winter); fx.setSnow(winter);
-  world.clouds.children.forEach((c) => c.children.forEach((m) => m.material.color.set(ch === 4 ? '#b8c0c6' : '#ffffff')));
+  world.setCloudColor(ch === 4 ? '#b8c0c6' : ch === 3 ? '#ffd8bc' : '#ffffff');
 }
 
 // ---------------- Sammelobjekte ----------------
@@ -289,6 +314,7 @@ function clearWorld() {
   G.world.col.list.filter((c) => c.tag === 'quest').forEach((c) => (c.on = false));
 }
 function setupChapter(ch, prog = 0) {
+  G.lock = null;
   clearWorld();
   G.chapter = ch;
   G.player.setChapter(ch, G.look, prog);
@@ -444,7 +470,13 @@ function freeRoam() {
 // ---------------- Speichern ----------------
 let memSave = null;
 // gen: wann diese Saga begonnen wurde (neuere Saga ersetzt die alte auf allen Geräten), alte Spielstände: 0
-function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done, gen: G.gen || 0 }; }
+function saveData() { return { v: 1, name: G.name, look: G.look, ch: G.chapter, qi: G.qi, ruhm: G.ruhm, chRuhm: G.chRuhm, runes: G.runes, stats: G.stats, done: G.done, gen: G.gen || 0, diff: G.diff }; }
+// Schwierigkeit: Leicht / Normal / Schwer (alte Spielstände ohne Feld = Normal)
+function setDiff(d) {
+  G.diff = DIFF[d] ? d : 'normal'; G.maxTokens = DIFF[G.diff].tokens;
+  const b = $('#tDiff'); if (b) b.textContent = DIFF[G.diff].name;
+  document.querySelectorAll('#diffCh .chip').forEach((c) => c.classList.toggle('sel', c.dataset.d === G.diff));
+}
 // Browser um dauerhaften Speicher bitten, damit der Spielstand nicht weggeräumt wird
 let persistAsked = false;
 function askPersist() { if (persistAsked) return; persistAsked = true; try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {} }
@@ -573,10 +605,7 @@ function bindInput() {
     tap: () => { G.snd.init(); if (state !== 'play') return true; if (dlg.cur) { advanceDialog(); return true; } if (miniOn) { stopMini(); return true; } return false; },
     pause: () => openPause(),
     mouse: (e) => canvasDown(e),
-    onEnable: () => {
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25)); onResize();
-      sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-    },
+    onEnable: () => { if (gfxMode === 'auto' && aq.level > 1) aq.set(1); },
   });
   addEventListener('mouseup', (e) => keys.delete('M' + e.button));
   c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -652,7 +681,13 @@ function bindUI() {
   $('#tInv').onclick = (e) => { invY = !invY; e.target.textContent = invY ? 'An' : 'Aus'; e.target.classList.toggle('on', invY); };
   $('#tMus').onclick = () => toggleMusic();
   $('#tSnd').onclick = (e) => { G.snd.setMuted(!G.snd.muted); e.target.textContent = G.snd.muted ? 'Aus' : 'An'; e.target.classList.toggle('on', !G.snd.muted); };
-  $('#tGfx').onclick = (e) => { const hi = e.target.textContent !== 'Hoch'; e.target.textContent = hi ? 'Hoch' : 'Niedrig'; e.target.classList.toggle('on', hi); renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 1.5) : 1); sun.castShadow = hi; onResize(); };
+  // Grafik: Automatisch → Hoch → Niedrig → Automatisch
+  $('#tGfx').onclick = () => {
+    gfxMode = gfxMode === 'auto' ? 'hoch' : gfxMode === 'hoch' ? 'niedrig' : 'auto';
+    localStorage.setItem(GFX_KEY, gfxMode);
+    aq.fail = [false, false, false];
+    aq.set(gfxMode === 'hoch' ? 2 : gfxMode === 'niedrig' ? 0 : matchMedia('(pointer: coarse)').matches ? 1 : 2);
+  };
   // Namensvorschläge
   $('#sugg').innerHTML = SUGG.map((s) => `<button class="chip">${s}</button>`).join('');
   $('#sugg').querySelectorAll('.chip').forEach((b) => (b.onclick = () => { $('#nameIn').value = b.textContent; G.snd.ui(); }));
@@ -667,6 +702,10 @@ function bindUI() {
   $('#eyeSw').onclick = (e) => { const v = e.target.dataset.e; if (v) pick('eyes', v); };
   $('#skinSw').onclick = (e) => { const v = e.target.dataset.s; if (v) pick('skin', v); };
   $('#frkT').onclick = () => pick('freckles', !G.look.freckles);
+  // Schwierigkeit im Figurenbauer und im Pause-Menü
+  document.querySelectorAll('#diffCh .chip').forEach((c) => (c.onclick = () => { setDiff(c.dataset.d); G.snd.ui(); }));
+  $('#tDiff').onclick = () => { setDiff(G.diff === 'leicht' ? 'normal' : G.diff === 'normal' ? 'schwer' : 'leicht'); save(); G.snd.ui(); };
+  setDiff(G.diff);
   $('#ageSeg').onclick = (e) => { const a = +e.target.dataset.a; if (!a) return; crAge = a; crSel(); crBuild(); G.snd.ui(); };
   // Ziehen dreht die Figur
   const cr = $('#create');
@@ -788,6 +827,7 @@ function newGame() {
 function continueGame() {
   const s = loadSave(); if (!s) return;
   Object.assign(G, { name: s.name, look: s.look || { hair: 'blond', skin: '#eac0a0' }, ruhm: s.ruhm, chRuhm: s.chRuhm, qi: s.qi, runes: s.runes || [], stats: s.stats || { kills: 0, time: 0, deaths: 0 }, done: !!s.done, gen: s.gen || 0 });
+  setDiff(s.diff || 'normal');
   dlg.queue = []; dlg.cur = null;
   $('#title').classList.remove('on');
   const prog = s.chRuhm / CHAPTERS[s.ch].goal;
@@ -816,8 +856,12 @@ function updateCamera(dt) {
   if (keys.has('ArrowRight')) camYaw -= dt * 2.2;
   if (keys.has('ArrowUp')) camPitch = clamp(camPitch - dt * 1.2, -0.45, 1.15);
   if (keys.has('ArrowDown')) camPitch = clamp(camPitch + dt * 1.2, -0.45, 1.15);
+  // Anvisieren: Kamera dreht sich zum Ziel, Blick wandert etwas zu ihm hin
+  const L = G.lock && G.lock.alive ? G.lock : null;
+  lockK = lerp(lockK, L ? 1 : 0, Math.min(1, dt * 4));
+  if (L) camYaw += angDiff(camYaw, Math.atan2(L.pos.x - P.pos.x, L.pos.z - P.pos.z)) * Math.min(1, dt * 5);
   // ohne Maus-Sperre: Kamera schwenkt beim Laufen langsam hinter die Heldin
-  if (!locked && G.time - lastMouse > 1.5 && P.speedNow > 1 && !G.lockInput) camYaw += angDiff(camYaw, P.yaw) * Math.min(1, dt * 0.8);
+  else if (!locked && G.time - lastMouse > 1.5 && P.speedNow > 1 && !G.lockInput) camYaw += angDiff(camYaw, P.yaw) * Math.min(1, dt * 0.8);
   let d = (2.3 + P.h * 1.75) * zoom;
   if (G.bossE && G.bossE.alive && G.bossE.cfg.giant) d += 5;
   const tgt = tmp.set(P.pos.x, P.pos.y + P.h * 0.92, P.pos.z);
@@ -829,6 +873,7 @@ function updateCamera(dt) {
   const k = Math.min(1, dt * 14);
   camPos.set(lerp(camPos.x, x, k), lerp(camPos.y, y, k), lerp(camPos.z, z, k));
   camLook.copy(tgt);
+  if (lockK > 0.01 && (L || lastLockAim)) { if (L) lastLockAim = L.aimPoint().clone(); camLook.lerp(lastLockAim, 0.22 * lockK); }
   camera.position.copy(camPos);
   // Wackeln: weiche Schwingung statt Zittern, mit leichtem Kippen
   shakeT += dt;
@@ -844,7 +889,47 @@ function updateCamera(dt) {
   const fov = 60 - fx.kick * 5 - (G.slowT > 0 ? 9 * Math.min(1, G.slowT * 2) : 0);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 18)); camera.updateProjectionMatrix(); }
 }
-let shakeT = 0;
+let shakeT = 0, lockK = 0, lastLockAim = null;
+// ---------------- Anvisieren ----------------
+// T, Tab oder der Ziel-Knopf: nächster Gegner vor der Kamera; noch einmal = lösen.
+// Fällt das Ziel, springt die Sperre zum nächsten nahen Gegner.
+function lockCandidate(exclude) {
+  const P = G.player; let best = null, bs = 1e9;
+  for (const e of G.enemies) {
+    if (!e.alive || e.passive || e.noHit || e.noTarget || e === exclude || e.cfg.static) continue;
+    const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, d = Math.hypot(dx, dz);
+    if (d > 26 || (!e.alert && d > 14)) continue;
+    const sc = d + Math.abs(angDiff(camYaw, Math.atan2(dx, dz))) * 6;
+    if (sc < bs) { bs = sc; best = e; }
+  }
+  return best;
+}
+function toggleLock() {
+  if (G.lock) { G.lock = null; G.snd.ui(); return; }
+  G.lock = lockCandidate(); G.lockUsed = true;
+  if (G.lock) G.snd.ui(); else G.toast('Kein Gegner in der Nähe');
+}
+let lockMark = null, lockOn = null;
+function updateTargetLock(dt) {
+  const L = G.lock, P = G.player;
+  if (L) {
+    if (P.dead) G.lock = null;
+    else if (!L.alive || L.remove) G.lock = lockCandidate(L);
+    else if (Math.hypot(L.pos.x - P.pos.x, L.pos.z - P.pos.z) > 32) G.lock = null;
+  }
+  if (!lockMark) {
+    lockMark = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.42, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc93a').multiplyScalar(2.4), depthTest: false, transparent: true, fog: false }));
+    lockMark.rotation.x = Math.PI; lockMark.renderOrder = 20; scene.add(lockMark);
+  }
+  const T = G.lock;
+  lockMark.visible = !!T;
+  if (T) {
+    const top = T.pos.y + T.h * (T.cfg.quad ? 0.85 : T.cfg.giant ? 1.0 : 1.05) + 0.45 + Math.sin(G.time * 4) * 0.08;
+    lockMark.position.set(T.pos.x, top, T.pos.z); lockMark.rotation.y += dt * 2.5;
+    lockMark.scale.setScalar(clamp(camera.position.distanceTo(lockMark.position) / 9, 1, 3.2));
+  }
+  if (!!T !== lockOn) { lockOn = !!T; const b = $('#tLock'); if (b) b.classList.toggle('on', lockOn); }
+}
 function titleCamera(dt, t) {
   if (state === 'create') createCamera(dt);
   else {
@@ -960,8 +1045,11 @@ function useInteract(i) {
 let last = performance.now(), saveT = 0, cullT = 0, manual = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (!manual) tick(dt, now / 1000, true);
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+  if (!manual) {
+    tick(dt, now / 1000, true);
+    if (gfxMode === 'auto' && !document.hidden && (state === 'play' || state === 'intro')) aq.frame(raw);
+  }
 }
 let bodyPlay = null, bodyLock = null;
 function tick(dt, t, render) {
@@ -975,13 +1063,13 @@ function tick(dt, t, render) {
   if (state === 'title' || state === 'create') for (const id in G.npcs) G.npcs[id].update(dt);
   // im Vorspann läuft die Welt mit (Zeitlupe, Standbild)
   const wdt = state === 'intro' && intro ? intro.wdt : dt;
-  world.update(wdt, camera.position);
+  world.update(wdt, camera.position, G.sunDir, sun.color, G.player.pos);
   fx.update(wdt, camera.position);
   // Sonne folgt
   const P = G.player.pos;
   sun.position.set(P.x + G.sunDir.x * 90, P.y + G.sunDir.y * 90, P.z + G.sunDir.z * 90);
   sun.target.position.set(P.x, P.y, P.z); sun.target.updateMatrixWorld();
-  if (render) renderer.render(scene, camera);
+  if (render) post.render();
   pressed.clear();
 }
 function updateGame(dt) {
@@ -1015,6 +1103,12 @@ function updateGame(dt) {
     block: free && down('KeyQ', 'KeyL', 'M1'), throw: free && hit('KeyF'), rage: free && hit('KeyR'),
     camYaw, camPitch: -camPitch + 0.2,
   };
+  // Anvisieren (T, Tab, Ziel-Knopf); Tipp beim ersten Kampf ab Kapitel 2
+  if (free && hit('KeyT', 'Tab')) toggleLock();
+  updateTargetLock(dt);
+  if (!G.lockUsed && !G.lockTip && G.chapter >= 2 && G.enemies.some((e) => e.alive && e.alert && !e.passive && e.pos.distanceTo(G.player.pos) < 15)) {
+    G.lockTip = true; G.toast(touch && touch.on ? 'Tipp: Mit dem Ziel-Knopf visierst du einen Gegner an.' : 'Tipp: Mit T oder Tab visierst du einen Gegner an.');
+  }
   // Interaktion
   const it = free ? findInteract() : null;
   const pr = $('#prompt');
@@ -1058,4 +1152,4 @@ function updateGame(dt) {
 boot().catch((e) => { console.error(e); $('#loadtxt').textContent = 'Fehler beim Laden: ' + e.message; });
 
 // Testhilfe (nur mit ?debug in der Adresse)
-if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, save: () => save(), openPause: () => openPause(), run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, get intro() { return intro; }, playIntro, get manual() { return manual; }, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; } };
+if (location.search.includes('debug')) window.__saga = { info: () => renderer.info.render, save: () => save(), openPause: () => openPause(), run: (n, dt = 1 / 30, keysDown = []) => { manual = true; for (let i = 0; i < n; i++) { for (const k of keysDown) pressed.add(k); tick(dt, performance.now() / 1000, i === n - 1); } }, auto: () => { manual = false; }, G, startQuest, setupChapter, placeAtCheckpoint, completeQuest, nextChapter, ending, showEnd, get state() { return state; }, get intro() { return intro; }, playIntro, get manual() { return manual; }, get lock() { return G.lock; }, toggleLock, setDiff, gfx: () => ({ mode: gfxMode, level: post.level, on: post.on, w: post.main ? post.main.width : 0, samples: post.main ? post.main.samples : 0, dof: !!post.dof, log: aq.log.slice(), grade: post.gradeKey }), setGfx: (l) => aq.set(l), aq: () => aq, set state(v) { state = v; }, keys, pressed, setCam: (y, p) => { camYaw = y; camPitch = p; }, get cam() { return [camYaw, camPitch]; } };
