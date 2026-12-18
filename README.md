@@ -396,15 +396,51 @@ und bekommt unten einen eigenen Abschnitt.
 | 4 | Hühner-Fix, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen (Tobis Rückmeldungen vom 17.12., vorgezogen) | erledigt |
 | 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
-| 7 | Anvisieren + faire Bosse mit Phasen, Schwierigkeitsgrade, drei Spielstände | offen |
-| 8 | Flüssig am Handy: Grafik passt sich an, Zielhilfe, größere Knöpfe, Vibration | offen |
-| 9 | Schönere Welt (Gras, Wasser, Wolken, Licht je Kapitel), Musik (erzeugt, offline) | offen |
-| 10 | Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
-| 11 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
-| 12 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier), Springen und Klettern | offen |
-| 13 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
+| 7 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | offen |
+| 8 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
+| 9 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
+| 10 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
+| 11 | Musik (erzeugt, offline), Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
+| 12 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
+| 13 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier) | offen |
+| 14 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
 
-## Offen (Stand 17.12.2026)
+### Richtung „großes Spiel“ (18.12.2026)
+
+> Tobi, 18.12.2026: *„also ich hab online schon leute gesehen die mit KI Spiele
+> auf assasins creed niveau programmiert haben“* – gewählt: **alle vier**
+> (Grafik-Sprung, Echte Figuren statt Klötzchen, Parkour und Klettern, Kampf
+> mit Kontern). Zur Frage, ob das vor den bisherigen Plan (faire Bosse,
+> Schwierigkeit, Spielstände) soll: *„Lass doch beides gleichzeitig machen
+> oder nicht?“*
+
+**Vorher** war der Plan: erst Bosse und Schwierigkeit, Grafik erst in Version 9.
+
+**Jetzt:** Jede Version ab 7 bringt ein Stück „großes Spiel“ **und** ein Stück
+vom bisherigen Plan zusammen (Tabelle oben). So wird beides gleichzeitig fertig,
+und Amy hat nach jeder Version ein spielbares Spiel.
+
+**Was dazu gesagt wurde:** Solche Videos entstehen meist in großen
+Spiele-Engines (z. B. Unreal) mit gekauften Profi-Modellen und aufgenommenen
+Bewegungen; oft sind es kurze Demos, keine fertigen Spiele, und sie laufen
+nicht im Handy-Browser. Diese Saga läuft im Browser, auch auf Amys Handy und
+offline, alles wird im Code erzeugt. Ubisoft-Grafik schafft ein Handy-Browser
+nicht, deutlich näher heran geht es aber.
+
+**Für Version 7 (Hinweise für die nächste Sitzung):**
+- Nachbearbeitung (Leuchten, Farbstimmung) braucht Zusatzteile von Three.js
+  (`EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass` aus
+  `three/examples/jsm`, Fassung 0.187.0). Sie müssen nach `vendor/` kopiert und
+  in `SHELL` von `sw.js` eingetragen werden (offline zuerst, nichts von fremden
+  Servern). Über npm (`npm pack three@0.187.0`) zu holen.
+- Die Grafik muss sich am Handy selbst herunterregeln (Bildrate messen, Stufen
+  abschalten), sonst ruckelt es; der Schalter „Grafik Hoch/Niedrig“ in der Pause
+  bleibt.
+- Bosse fair machen: Hrafn und der Frostriese sind ohne Ausweichen nicht zu
+  schaffen (siehe „Offen“). Schwierigkeit Leicht/Normal/Schwer im Menü,
+  jederzeit umstellbar; im Spielstand als neues Feld (alte Stände = Normal).
+
+## Offen (Stand 18.12.2026)
 
 Bekannt:
 
