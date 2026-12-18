@@ -422,14 +422,15 @@ und bekommt unten einen eigenen Abschnitt.
 | 4 | Hühner-Fix, Installations-Pop-up, Figurenbauer mit sichtbarer Figur, Amys Aussehen (Tobis Rückmeldungen vom 17.12., vorgezogen) | erledigt |
 | 5 | Ein Spielstand auf Handy, iPad und Laptop, abgeglichen über Tobis Supabase (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
-| 7 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | offen |
-| 8 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
-| 9 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
-| 10 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
-| 11 | Musik (erzeugt, offline), Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
-| 12 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
-| 13 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier) | offen |
-| 14 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
+| 7 | Tobi sieht in seiner Übersicht „Meine Apps“, ob und wie weit gespielt wird (Wunsch vom 18.12., in einer anderen Sitzung gebaut) | erledigt |
+| 8 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | offen |
+| 9 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
+| 10 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
+| 11 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
+| 12 | Musik (erzeugt, offline), Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
+| 13 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
+| 14 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier) | offen |
+| 15 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
 
 ### Richtung „großes Spiel“ (18.12.2026)
 
@@ -441,8 +442,10 @@ und bekommt unten einen eigenen Abschnitt.
 > oder nicht?“*
 
 **Vorher** war der Plan: erst Bosse und Schwierigkeit, Grafik erst in Version 9.
+(Version 7 hat inzwischen eine andere Sitzung belegt, darum beginnt der neue
+Plan mit Version 8.)
 
-**Jetzt:** Jede Version ab 7 bringt ein Stück „großes Spiel“ **und** ein Stück
+**Jetzt:** Jede Version ab 8 bringt ein Stück „großes Spiel“ **und** ein Stück
 vom bisherigen Plan zusammen (Tabelle oben). So wird beides gleichzeitig fertig,
 und Amy hat nach jeder Version ein spielbares Spiel.
 
@@ -453,7 +456,7 @@ nicht im Handy-Browser. Diese Saga läuft im Browser, auch auf Amys Handy und
 offline, alles wird im Code erzeugt. Ubisoft-Grafik schafft ein Handy-Browser
 nicht, deutlich näher heran geht es aber.
 
-**Für Version 7 (Hinweise für die nächste Sitzung):**
+**Für Version 8 (Hinweise für die nächste Sitzung):**
 - Nachbearbeitung (Leuchten, Farbstimmung) braucht Zusatzteile von Three.js
   (`EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass` aus
   `three/examples/jsm`, Fassung 0.187.0). Sie müssen nach `vendor/` kopiert und
