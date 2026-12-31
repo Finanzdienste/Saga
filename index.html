@@ -2,6 +2,21 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<script>
+/*
+ * Seite und Code immer aus derselben Fassung (README „Seite und Code aus einer Fassung“). Die Fassung hier, VERSION
+ * in sw.js und FASSUNG in js/main.js zählen zusammen hoch.
+ */
+var SEITE = { fassung: 's9', laeuft: false };
+(function (sw) {
+  if (!sw || !sw.controller) return;
+  // Solange das Spiel noch lädt oder gar nicht angelaufen ist: neu laden, sobald eine neue Fassung übernimmt.
+  // Läuft es, entscheidet js/main.js – nie mitten im Spiel.
+  sw.addEventListener('controllerchange', function () { if (!SEITE.laeuft) location.reload(); });
+  // Gleich nachsehen, ob es eine neue gibt: Dann kommt sie meist noch, während das Spiel lädt.
+  sw.getRegistration().then(function (r) { return r && r.update(); }).catch(function () { /* ohne Netz eben später */ });
+})(navigator.serviceWorker);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Saga der Schildmaid</title>
 <meta name="claude:search" content="Ein 3D-Wikinger-Rollenspiel im Browser in Low-Poly-Optik, gespielt aus der Schulterperspektive mit Tastatur und Maus. Man begleitet eine Kriegerin von ihrer Kindheit bis zur Legende, kämpft gegen Wölfe, Räuber, Draugar und einen Frostriesen und wächst mit jeder Heldentat. Action-RPG ähnlich wie Assassin's Creed, mit Kapiteln, Dialogen, Bosskämpfen und Speicherstand.">

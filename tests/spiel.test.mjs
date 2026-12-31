@@ -6,7 +6,7 @@
  * Mit ?debug hängt das Spiel window.__saga an; damit lassen sich Schritte
  * ohne echte Zeit durchrechnen (run) und Figuren versetzen.
  */
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -16,8 +16,11 @@ const ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignor
 const WOLKE = 'https://vjyohppohmvhhxgwouti.supabase.co/**';
 let statisch, browser;
 
-before(async () => {
-  statisch = await starteStatisch();
+before(async () => { statisch = await starteStatisch(); });
+after(async () => { await statisch?.schliessen(); });
+// Jeder Test bekommt einen frischen Browser. Bis Version 8 teilten sich alle einen: Lief ein Test in die Zeit, malte seine
+// Seite im Hintergrund weiter, ohne Grafikkarte blieb für die nächsten nichts übrig, und sie wurden der Reihe nach rot.
+beforeEach(async () => {
   browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ARGS });
   // Tests schreiben nie in Tobis echtes Supabase: ohne { netz: true } ist es gesperrt
   const neu = browser.newContext.bind(browser);
@@ -28,7 +31,7 @@ before(async () => {
     return k;
   };
 });
-after(async () => { await browser?.close(); await statisch?.schliessen(); });
+afterEach(async () => { await browser?.close(); });
 
 async function neueSeite(kontext, suche = '?debug') {
   const seite = await kontext.newPage();
@@ -40,12 +43,15 @@ async function neueSeite(kontext, suche = '?debug') {
   return { seite, fehler };
 }
 
-test('Fassung in main.js passt zu VERSION in sw.js, alle Dateien stehen im Vorrat', async () => {
+test('Fassung in main.js passt zu VERSION in sw.js und zur Seite, alle Dateien stehen im Vorrat', async () => {
   const sw = await readFile(new URL('../sw.js', import.meta.url), 'utf8');
   const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  const seite = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const version = sw.match(/const VERSION = 's(\d+)'/)[1];
   const fassung = main.match(/export const FASSUNG = (\d+);/)[1];
+  // Passt eine der drei nicht, richtet sich die neue Fassung auf keinem Gerät ein (fuellen() in sw.js)
   assert.equal(version, fassung, 'VERSION in sw.js und FASSUNG in js/main.js zusammen hochzählen');
+  assert.equal(seite.match(/var SEITE = \{ fassung: 's(\d+)'/)[1], version, 'die Fassung oben in index.html auch');
   for (const ordner of ['js', 'vendor', 'fonts']) {
     for (const datei of await readdir(new URL(`../${ordner}/`, import.meta.url))) {
       assert.ok(sw.includes(`'./${ordner}/${datei}'`), `${ordner}/${datei} fehlt in SHELL (sw.js)`);
@@ -98,8 +104,9 @@ test('neue Saga: erste Aufgabe erfüllen, Spielstand übersteht Neuladen', async
   await kontext.close();
 });
 
-test('ohne Netz startet das Spiel aus dem Zwischenspeicher', async () => {
+test('ohne Netz startet das Spiel aus dem Zwischenspeicher', async (t) => {
   const eigener = await starteStatisch();
+  t.after(() => eigener.schliessen()); // auch wenn der Test rot ist, sonst hält der Server den ganzen Lauf offen
   const kontext = await browser.newContext({ viewport: { width: 1024, height: 640 } });
   const seite = await kontext.newPage();
   await seite.goto(`${eigener.url}/`);

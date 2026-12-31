@@ -26,9 +26,16 @@ von `sw.js` – keine Bibliotheken, Schriften oder Bilder von fremden Servern.
 
 ## Regeln
 - Jede Rückmeldung wird eine Änderung am Spiel, nicht bloß eine Erklärung.
-- Nach jeder Änderung `FASSUNG` in `js/main.js` und `VERSION` in `sw.js`
-  zusammen hochzählen; neue Dateien in `SHELL`. `tests/spiel.test.mjs` prüft das.
+- Nach jeder Änderung `FASSUNG` in `js/main.js`, `VERSION` in `sw.js` und die
+  Fassung oben in `index.html` zusammen hochzählen; neue Dateien in `SHELL`.
+  `tests/spiel.test.mjs` prüft das. Passt eine nicht, richtet sich das Update auf
+  keinem Gerät ein (README „Seite und Code aus einer Fassung“).
+- Der Service Worker räumt nur Vorräte weg, die mit `saga-` beginnen: Unter
+  derselben Adresse liegen die von Tobis anderen Apps. Neu geladen wird nur beim
+  Laden oder im Titel, nie mitten im Spiel. Wer an `sw.js`, am Kopf von
+  `index.html` oder am Start etwas ändert, lässt `tests/update.test.mjs` laufen.
 - Alte Spielstände (`saga-schildmaid-v1`) müssen weiter laden.
 - Test erweitern, der gegen die alte Fassung rot ist; `npm test` muss grün sein.
 - Ausgeliefert wird von `main`. Push, dann live prüfen: `sw.js` von der Adresse
-  laden und `VERSION` vergleichen.
+  laden und `VERSION` vergleichen, dazu mit einem Browser nachsehen, der die
+  vorige Fassung schon hat – ein frischer merkt Fehler beim Update nicht.

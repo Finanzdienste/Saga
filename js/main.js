@@ -13,8 +13,8 @@ import { Intro } from './intro.js';
 import { Post, AutoQuality } from './post.js';
 
 const $ = (s) => document.querySelector(s);
-// Fassung der App: zusammen mit VERSION in sw.js hochzählen (tests/spiel.test.mjs prüft das)
-export const FASSUNG = 8;
+// Fassung der App: zusammen mit VERSION in sw.js und der Fassung oben in index.html hochzählen (tests/spiel.test.mjs prüft das)
+export const FASSUNG = 9;
 const SAVE_KEY = 'saga-schildmaid-v1';
 
 // Installieren als App (Chrome/Edge): Das Ereignis kommt früh, deshalb gleich hier abfangen
@@ -95,11 +95,37 @@ async function boot() {
   $('#load').style.display = 'none';
   $('#fassung').textContent = 'Version ' + FASSUNG;
   // Offline: Service Worker hält alle Dateien vor (im Artefakt-Rahmen nicht erlaubt, dann still weiter)
-  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('nosw')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) {}
+  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !location.search.includes('nosw')) startWorker(); } catch (e) {}
+  if (window.SEITE) window.SEITE.laeuft = true;
   showTitle();
   maybeInstall();
   startSync();
   requestAnimationFrame(frame);
+}
+// ---------------- Neue Fassung ----------------
+// Der Service Worker richtet eine neue Fassung im Hintergrund ganz ein und übernimmt dann. Solange das Spiel noch lädt,
+// lädt die Seite sofort neu (index.html); läuft es, erst im Titel und ohne offenes Fenster (frame()), nie mitten im Spiel.
+let neueDa = false, gesucht = Date.now();
+function startWorker() {
+  const sw = navigator.serviceWorker;
+  sw.addEventListener('controllerchange', async () => {
+    // beim ersten Besuch übernimmt der Worker mit derselben Fassung, die schon läuft: dann nichts tun
+    try { neueDa = (await caches.keys()).some((k) => +(/^saga-s(\d+)$/.exec(k) || [])[1] > FASSUNG); } catch (e) {}
+  });
+  sw.register('./sw.js').catch(() => {});
+  // Am Handy bleibt das Spiel tagelang im Speicher: beim Zurückkommen nachsehen, höchstens alle zehn Minuten
+  const suche = () => {
+    if (document.hidden || Date.now() - gesucht < 600000) return;
+    gesucht = Date.now();
+    sw.getRegistration().then((r) => r && r.update()).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', suche);
+  addEventListener('online', suche);
+}
+function neuLaden() {
+  neueDa = false;
+  loadBar.style.width = '5%'; loadTxt.textContent = 'Eine neue Version ist da …'; $('#load').style.display = '';
+  location.reload();
 }
 // Abgleich beim Start, beim Zurückkommen in die App und wenn das Netz wiederkommt
 async function startSync() {
@@ -1045,6 +1071,7 @@ function useInteract(i) {
 let last = performance.now(), saveT = 0, cullT = 0, manual = false;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (neueDa && state === 'title' && !document.querySelector('.ov.on:not(#title)')) neuLaden();
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
   if (!manual) {
     tick(dt, now / 1000, true);

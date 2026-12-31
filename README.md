@@ -206,8 +206,8 @@ und neben bzw. über dem Feld, Wahl baut neu, Aussehen im Spielstand) und „alt
 Spielstand ohne Frisur und Augen lädt weiter“.
 
 **Für später notiert:** Outfits wechseln und Kleidung als Gegenstände kommen
-mit Ausrüstung und Inventar (Version 11). Die Liebesgeschichte mit einer Figur
-„Tobi“ kommt mit Gefährten und Story (Version 13): nur mit der erwachsenen
+mit Ausrüstung und Inventar (Fahrplan: Version 14). Die Liebesgeschichte mit einer Figur
+„Tobi“ kommt mit Gefährten und Story (Fahrplan: Version 16): nur mit der erwachsenen
 Heldin, düster-romantisch, aber nicht explizit; Tobis Eigenschaften fragen wir
 dann bei ihm ab.
 
@@ -463,10 +463,68 @@ Normal.
 - „Schwierigkeit: im Figurenbauer und in der Pause wählbar …“
 - „Faire Bosse: Hrafn holt sichtbar aus, verschnauft …“
 
+## Seite und Code aus einer Fassung (Version 9, 31.12.2026)
+
+> Claude, 31.12.2026: *„Saga löscht bei jedem eigenen Update die Offline-Kopien
+> deiner anderen Apps auf demselben Handy. … Soll ich das in Saga auch
+> beheben?“* – Tobi: *„Ja“*
+
+**Vorher:** Der Service Worker warf beim Einrichten jeden Vorrat weg, der nicht
+sein eigener war. Unter `finanzdienste.github.io` liegen aber auch die von
+Workout, Boxenstopp, Freizeit, Tutto und den anderen. Nach dem ersten Öffnen der
+Saga und nach jedem Update gingen sie ohne Netz nicht mehr auf, bis man sie
+einmal mit Netz geöffnet hatte.
+
+**Dabei gefunden:** Seite und Code holte er Datei für Datei „erst vom Netz“ und
+legte jede gleich ab. Brach das Netz mitten in einem Update weg, lief die neue
+Seite mit dem alten Code. Suchte der einen Knopf, den es nicht mehr gab, blieb
+das Spiel stehen („Fehler beim Laden: Cannot set properties of null“) – auch
+danach ohne Netz. Tobis andere Apps hatten dasselbe in schlimmer; dort ist es seit
+dem 30.12. behoben (Tobi: *„Jo“*), hier jetzt genauso.
+
+**Jetzt** (`sw.js`, ganz oben in `index.html`, `startWorker()` in `js/main.js`):
+- **Der Worker räumt nur weg, was mit `saga-` beginnt.**
+- **Seite und Code kommen aus dem Vorrat einer Fassung**, vom Netz nur, wenn der
+  Vorrat weg ist. Das Spiel geht dadurch auch bei schlechtem Netz sofort auf.
+- **Eingerichtet wird nur eine ganze Fassung** (`fuellen()`): erst alles holen,
+  dann prüfen, dass Seite und Code zu `VERSION` gehören, dann ablegen. Fehlt
+  etwas, bleibt die alte Fassung, bis es beim nächsten Öffnen klappt.
+- **Eine neue Fassung kommt von selbst, aber nie mitten im Spiel.** Beim Öffnen
+  sieht die Seite gleich nach. Ist die neue da, bevor das Spiel fertig geladen
+  ist, lädt es einmal neu; sonst, sobald man im Titel ist und kein Fenster offen
+  steht. Wer sofort weiterspielt, bekommt sie beim nächsten Öffnen oder wenn er
+  zum Titel zurückgeht. Bleibt das Spiel am Handy tagelang offen, sieht es beim
+  Zurückkommen nach, höchstens alle zehn Minuten.
+- **Läuft eine Fassung gar nicht an**, lädt die Seite von selbst neu, sobald die
+  nächste da ist.
+
+Geräte mit Version 8 oder älter brauchen nichts: Ihr Worker holt Version 9 beim
+nächsten Öffnen noch auf die alte Art, und der neue übernimmt. Bricht dabei das
+Netz weg, passt trotzdem alles zusammen – die neue Seite kommt auch mit dem Code
+von Version 8 zurecht.
+
+Die Fassung steht damit an drei Stellen: `VERSION` in `sw.js`, `FASSUNG` in
+`js/main.js` und oben in `index.html`. Passt eine nicht, richtet sich die neue
+Fassung auf keinem Gerät ein.
+
+**Geprüft:** `tests/update.test.mjs` spielt Updates mit echtem Worker durch.
+- „Andere Apps unter derselben Adresse behalten ihren Vorrat …“ und „Bricht das
+  Netz mitten in einem Update weg …“ – beide gegen Version 8 rot.
+- „Neue Fassung: kommt beim Öffnen von selbst, nie gemischt, nie mitten im
+  Spiel …“ – von einem Worker alter Bauart, auf die nächste Fassung, eine halbe
+  Auslieferung, ein weggeräumter Vorrat, ohne Netz, Spielstand bleibt.
+- „Eine Fassung, die nicht anläuft, wird von der nächsten von selbst abgelöst“.
+
+**Die Tests selbst:** Jeder Test in `tests/spiel.test.mjs` bekommt jetzt einen
+eigenen Browser. Bis dahin teilten sich alle einen. Lief ein Test in die Zeit,
+malte seine Seite im Hintergrund weiter, und die nächsten wurden der Reihe nach
+rot (so am 18.12. in der Prüfung auf GitHub: 14 von 18, ohne einen Fehler im
+Spiel).
+
 ## Dateien
 
-- `index.html` – Oberfläche (Titel, Figurenbauer, Vorspann, Installations-Pop-up, HUD, Dialoge, Menüs)
-- `js/main.js` – Spielschleife, Kamera, Eingabe, Kapitel, Speichern, `FASSUNG`
+- `index.html` – ganz oben die Fassung, dann die Oberfläche (Titel, Figurenbauer, Vorspann, Installations-Pop-up, HUD, Dialoge, Menüs)
+- `js/main.js` – Spielschleife, Kamera, Eingabe, Kapitel, Speichern, `FASSUNG`, neue Fassungen (`startWorker()`)
 - `js/world.js` – Gelände (Höhenfunktion), Dorf, Lager, Insel, Bäume, Kollisionen, Orte `PL`
 - `js/models.js` – Figuren mit Gelenken und Bewegungsabläufen (Mensch, Tiere, Huhn, Drache), Waffen, Schiff, Requisiten, `HERO_STAGE`
 - `js/entities.js` – Heldin, Gegnertypen `ETYPES` mit KI, NPCs, Geschosse, Essen
@@ -478,7 +536,7 @@ Normal.
 - `supabase/saga_spielstaende.sql` – Abschrift von Tabelle und Funktionen auf dem Server
 - `js/touch.js` – Handy-Steuerung (Stick, Wischen, Knöpfe) und Hinweise in Handy-Sprache
 - `js/fx.js`, `js/audio.js` – Effekte (Funken, Schwungspuren, Trefferblitze, Druckwellen) und Klänge (alles erzeugt, keine Dateien)
-- `sw.js` – Service Worker: erst Netz, dann Vorrat
+- `sw.js` – Service Worker: Seite und Code aus dem Vorrat einer Fassung
 - `vendor/` – Three.js 0.187.0 (MIT), `fonts/` – Cinzel und Alegreya Sans (OFL)
 
 ## Spielstand
@@ -493,7 +551,8 @@ hinten erweitern, sonst springt Amy an die falsche Stelle.
 > die app auf ihrem Handy immer weiter aktualisieren ohne dass ihr speicherstand
 > verloren geht?“*
 
-Ja: Updates lädt der Service Worker beim nächsten Öffnen mit Netz, der
+Ja: Updates lädt der Service Worker beim nächsten Öffnen mit Netz (seit
+Version 9: im Hintergrund, siehe „Seite und Code aus einer Fassung“), der
 Spielstand liegt getrennt davon und bleibt. Verloren geht er nur, wenn Amy die
 Websitedaten löscht, privat surft, einen anderen Browser nimmt oder – auf dem
 iPhone – die Seite 7 Tage nicht öffnet, ohne dass sie auf dem Home-Bildschirm
@@ -505,13 +564,15 @@ Geräten“); geht der Speicher im Browser verloren, holt der Code die Saga zur�
 
 ## Ändern und ausliefern
 
-1. Ändern, dann `FASSUNG` in `js/main.js` und `VERSION` in `sw.js` zusammen
-   hochzählen (1 ↔ s1, 2 ↔ s2, …). Neue Dateien in `SHELL` eintragen.
+1. Ändern, dann `FASSUNG` in `js/main.js`, `VERSION` in `sw.js` und die Fassung
+   oben in `index.html` zusammen hochzählen (1 ↔ s1, 2 ↔ s2, …). Neue Dateien in
+   `SHELL` eintragen.
 2. `npm test` (Playwright; lokal mit `CHROME=/usr/bin/google-chrome npm test`).
-   Der Test prüft Fassung/VERSION, startet das Spiel, erfüllt die erste Aufgabe,
-   lädt neu (Spielstand) und startet ohne Netz.
+   Geprüft werden die drei Fassungen, das Spiel (starten, erste Aufgabe, neu
+   laden, ohne Netz …) und Updates auf Geräten, die schon eine Fassung haben.
 3. Push auf `main` → GitHub Pages. Live prüfen: `sw.js` von der Adresse laden
-   und `VERSION` vergleichen.
+   und `VERSION` vergleichen – und einmal mit einem Browser nachsehen, der die
+   vorige Fassung schon hat; ein frischer merkt Fehler beim Update nicht.
 4. Das Artefakt auf claude.ai ggf. nachziehen: dort lädt `index.html` Three.js
    von `cdn.jsdelivr.net/npm/three@0.187.0`, weil ein Artefakt keine fremden
    Bibliotheksdateien mitbringt.
@@ -544,13 +605,14 @@ und bekommt unten einen eigenen Abschnitt.
 | 6 | Vorspann: erwachsene Amy gegen einen Drachen, Kamerafahrt, Standbild mit Untertitel, dann beginnt sie als Kind (Tobis Wunsch vom 17.12., vorgezogen) | erledigt |
 | 7 | Tobi sieht in seiner Übersicht „Meine Apps“, ob und wie weit gespielt wird (Wunsch vom 18.12., in einer anderen Sitzung gebaut) | erledigt |
 | 8 | **Grafik-Sprung** (Licht wie im Film: Leuchten, weiche Schatten, Farbstimmung, Unschärfe in der Ferne; echter Himmel, wogendes Gras, Wasser mit Spiegelung; auf schwachen Handys von selbst einfacher) **+** Anvisieren, faire Bosse mit Phasen, Schwierigkeitsgrade | erledigt |
-| 9 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
-| 10 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
-| 11 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
-| 12 | Musik (erzeugt, offline), Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
-| 13 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
-| 14 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier) | offen |
-| 15 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
+| 9 | Seite und Code immer aus derselben Fassung, die Offline-Kopien von Tobis anderen Apps bleiben (Wunsch vom 31.12., vorgezogen) | erledigt |
+| 10 | **Echte Figuren statt Klötzchen** (glatte Körper mit Skelett, Gesichter mit Ausdruck, Kleidung schwingt mit) **+** drei Spielstände | offen |
+| 11 | **Kampf mit Kontern** (anvisieren, im richtigen Moment kontern, ausweichen, Gegner aus mehreren Richtungen, Finisher mit Kamerafahrt) **+** flüssig am Handy (Zielhilfe, größere Knöpfe, Vibration) | offen |
+| 12 | **Parkour und Klettern** (Häuser und Felsen hoch, über Dächer rennen, Aussichtspunkte mit Rundblick, Sprung in den Heuhaufen), Springen | offen |
+| 13 | Musik (erzeugt, offline), Karte und Kompass, weitere Zwischensequenzen (Kapitel, Bosse, Ende) | offen |
+| 14 | Ausrüstung + Inventar (sichtbar, Truhen, Schmied), Outfits wechseln, Kleidung als Gegenstände, Fähigkeiten-Baum | offen |
+| 15 | Mehr Gegnerarten (Bogenschützen, Schildträger, Leitwolf, Draugar-Magier) | offen |
+| 16 | Gefährten und Story (Wolf, Rivale, Erzählerin, Ende, Liebesgeschichte mit „Tobi“), Nebenaufgaben + Reiten | offen |
 
 ### Richtung „großes Spiel“ (18.12.2026)
 
@@ -563,7 +625,8 @@ und bekommt unten einen eigenen Abschnitt.
 
 **Vorher** war der Plan: erst Bosse und Schwierigkeit, Grafik erst in Version 9.
 (Version 7 hat inzwischen eine andere Sitzung belegt, darum beginnt der neue
-Plan mit Version 8.)
+Plan mit Version 8. Version 9 ist seit dem 31.12. der Umbau der Updates; alles
+danach ist um eins nach hinten gerückt.)
 
 **Jetzt:** Jede Version ab 8 bringt ein Stück „großes Spiel“ **und** ein Stück
 vom bisherigen Plan zusammen (Tabelle oben). So wird beides gleichzeitig fertig,
@@ -576,7 +639,7 @@ nicht im Handy-Browser. Diese Saga läuft im Browser, auch auf Amys Handy und
 offline, alles wird im Code erzeugt. Ubisoft-Grafik schafft ein Handy-Browser
 nicht, deutlich näher heran geht es aber.
 
-**Für Version 9 (Hinweise für die nächste Sitzung):** Version 8 ist erledigt
+**Für Version 10 (Hinweise für die nächste Sitzung):** Version 8 ist erledigt
 (Abschnitt oben). Die Nachbearbeitung ist dabei selbst geschrieben worden
 (`js/post.js`), nicht aus den Zusatzteilen von Three.js.
 - Echte Figuren: Die Figuren in `js/models.js` sind Gelenk-Gruppen aus
@@ -598,7 +661,7 @@ Bekannt:
   Ausweichen, Werte im Abschnitt Version 8), nicht mit Amy.
 - Die Grafik von Version 8 ist nur im Test-Browser ohne Grafikkarte
   angesehen. Ob die Stufen auf Amys Handy richtig greifen, ist unbekannt.
-- Keine Musikdateien, Klänge sind erzeugt; Musik steht im Fahrplan (Version 12).
+- Keine Musikdateien, Klänge sind erzeugt; Musik steht im Fahrplan (Version 13).
 - Die Bewegungen der Figuren (Version 3) sind nur auf Standbildern und im
   Test-Browser angesehen, nicht im flüssigen Spiel auf einem Gerät.
 - Die Installationsschritte (Version 4) sind nach den Menüs der Browser
@@ -609,6 +672,8 @@ Bekannt:
   gleichzeitig ohne Netz, gilt am Ende der Stand mit mehr Fortschritt.
 - Der Vorspann (Version 6) ist nur in Einzelbildern im Test-Browser
   angesehen; wie flüssig er auf Amys Handy läuft, ist unbekannt.
+- Updates (Version 9) sind nur im Test-Browser geprüft, nicht auf einem echten
+  Handy.
 - Kein Springen, Klettern, Reiten; keine Karte, kein Inventar.
 
 ## Versionen
@@ -621,3 +686,4 @@ Bekannt:
 - **6** (17.12.2026): Drachen-Vorspann mit Kamerafahrt, Feueratem, Zeitlupe und Standbild mit Untertitel; danach beginnt die Saga als Kind.
 - **7** (18.12.2026): Im Fenster „Auf allen Geräten spielen“ steht, dass Tobi in seiner Übersicht sieht, wann und wie weit gespielt wird.
 - **8** (18.12.2026): Grafik-Sprung (Leuchten, Farbstimmung, Himmel mit Sonne, weiche Wolken, Wasser mit Schaum, wogendes Gras, weiche Schatten, Grafikstufen nach Bildrate), Anvisieren, faire Bosse, Schwierigkeit Leicht/Normal/Schwer.
+- **9** (31.12.2026): Seite und Code immer aus derselben Fassung, Updates nie mitten im Spiel, die Offline-Kopien von Tobis anderen Apps bleiben.
